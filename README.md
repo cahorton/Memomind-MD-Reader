@@ -75,8 +75,12 @@ Head tracking details (all adjustable in the phone plugin's **Head control** pan
   `keep current` holds whatever level the glasses had; 1–10 sets a fixed level.
   The glasses release the hold when MD Reader stops.
 - **Turn needed for links** (default 120, raw gyro units): a flick must exceed
-  this for two samples in a row. The return swing is ignored until the head
-  settles, so a left-and-back turn moves one link, not two.
+  this for two samples in a row. After a link step, the next waits for the
+  head's return swing (back toward centre, at half the threshold) and a short
+  stillness, so a turn with two bursts of speed still moves one link. A left
+  turn straight after a right one is that return, not a step back; to go back
+  a link, flick left from centre. Holding the head turned rearms after 1.5 s.
+  Each accepted (and the first ignored) turn is in the Glasses log.
 - Link turns are ignored while a tilt is active, so looking up and to the side
   never does both.
 - An optional **tilt guide** in the right margin shows where your head is
@@ -87,8 +91,9 @@ Head tracking details (all adjustable in the phone plugin's **Head control** pan
   is past a threshold.
 - **Shake head 3× to turn the display off, nod 3× to turn it on** (default
   on). MD Reader reads the gyro itself: five alternating left/right swings,
-  each within 0.7 s of the last, turn the display off (the status line counts
-  `Shake 3/5`, `4/5`); five up/down swings turn it on. A swing must be at
+  each within 0.4 s of the last (a real shake is fast; link flicks pause in
+  between, so they never add up to a shake), turn the display off (the status line counts
+  `Shake 3/5`, `4/5`); five up/down swings, each within 0.7 s, turn it on. A swing must be at
   least as fast as **Turn needed for links**. Three of the glasses' own
   firmware shake or nod events within 4 s also count. While the display is
   off, the first button press also wakes it and does nothing else, and
@@ -101,6 +106,7 @@ Head tracking details (all adjustable in the phone plugin's **Head control** pan
 shows where you are in the note. Its full length (the text area's height)
 stands for the whole note and slides so your reading position is the screen's
 middle: on opening, its top is at the middle; on the last page, its bottom is.
+A small fixed ring sits on the line at mid-screen, marking where you are.
 Only the part over the text area is drawn. It moves by page number out of
 the page count. Until the end of the note has been laid out, the count is
 estimated from how much text the pages so far held (blank lines included),

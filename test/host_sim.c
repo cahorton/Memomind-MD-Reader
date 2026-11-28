@@ -287,8 +287,14 @@ static void dump(void)
            r->guide_marker ? r->guide_marker->w : -1,
            r->guide_tick[0] && r->guide_tick[0]->point_count ?
                (int)(r->guide_tick[0]->points[1].x - r->guide_tick[0]->points[0].x + 1) : -1);
+    if (r->doc_dot && !r->doc_dot->hidden)
+        printf(",\"docDot\":[%d,%d,%d]", r->doc_dot->x + r->doc_dot->w / 2,
+               r->doc_dot->y + r->doc_dot->h / 2, r->doc_dot->w);
+    else
+        printf(",\"docDot\":null");
     if (r->doc_line && !r->doc_line->hidden && r->doc_line->point_count == 2)
-        printf(",\"docLine\":[%d,%d]", (int)r->doc_line->points[0].y, (int)r->doc_line->points[1].y);
+        printf(",\"docLine\":[%d,%d],\"docLineX\":%d", (int)r->doc_line->points[0].y,
+               (int)r->doc_line->points[1].y, (int)r->doc_line->points[0].x);
     else
         printf(",\"docLine\":null");
     printf(",\"bold\":[");

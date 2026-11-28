@@ -160,13 +160,18 @@ test('opens a note, highlights links by head turn, follows and goes back', async
     assert.equal(selectedText(view), 'the other note');
     await run('IMU 0 0 0 0');
     await run('TICK 400');
+    // A look right is a flick: turn, then come back to centre.
     await run('IMU 0 200 0 0');
+    await run('TICK 100');
+    await run('IMU 0 -150 0 0');
     await run('TICK 100');
     await run('IMU 0 0 0 0');
     await run('TICK 400');
     assert.equal(selectedText(await state()), 'Long > Section 33');
-    // Flick left goes back to the previous link.
+    // A left flick from centre goes back to the previous link.
     await run('IMU 0 -200 0 0');
+    await run('TICK 100');
+    await run('IMU 0 150 0 0');
     await run('TICK 100');
     await run('IMU 0 0 0 0');
     await run('TICK 400');
@@ -1169,6 +1174,73 @@ test('the page count is exact soon after opening: the rest is laid out in the ba
     await run(`BTN ${BUTTON.down} ${ACTION.trigger}`);
     view = await state();
     assert.equal(view.page, decoder.decode(controller.current.bytes.subarray(controller.page.pageStart, controller.page.pageEnd)).replace(/\n$/u, ''));
+  } finally {
+    sim.close();
+  }
+});
+
+test('a link turn advances one link even with two bursts of speed; the next waits for the return', async () => {
+  const { sim, controller, run, state, diagnostics } = await harness();
+  try {
+    await controller.open('Short.md');
+    // Turn right in two bursts with a short stop between: one link, not two.
+    await run('IMU 0 200 0 0');
+    await run('TICK 100');
+    await run('IMU 0 0 0 0');
+    await run('TICK 400');
+    await run('IMU 0 200 0 0');
+    await run('TICK 100');
+    assert.equal((await state()).selectedText, 'the other note');
+    assert.ok(diagnostics.some((line) => line.startsWith('ignored a second right turn')), diagnostics.join('\n'));
+    // Back to centre (the return swing), then the next look right advances.
+    await run('IMU 0 -150 0 0');
+    await run('TICK 100');
+    await run('IMU 0 0 0 0');
+    await run('TICK 300');
+    await run('IMU 0 200 0 0');
+    await run('TICK 100');
+    assert.equal((await state()).selectedText, 'Long > Section 33');
+    // Holding the head turned (no return) rearms after 1.5 s.
+    await run('IMU 0 0 0 0');
+    await run('TICK 1700');
+    await run('IMU 0 200 0 0');
+    await run('TICK 100');
+    assert.equal((await state()).selectedText, 'Nowhere');
+  } finally {
+    sim.close();
+  }
+});
+
+test('a fixed ring marks the middle of the position line', async () => {
+  const { sim, controller, run, state } = await harness();
+  try {
+    await controller.open('Long.md');
+    let view = await state();
+    assert.deepEqual(view.docDot, [view.docLineX, view.middle, 10]);
+    for (let page = 0; page < 5; page += 1) await run(`BTN ${BUTTON.down} ${ACTION.trigger}`);
+    view = await state();
+    assert.deepEqual(view.docDot, [view.docLineX, view.middle, 10], 'the ring does not move');
+  } finally {
+    sim.close();
+  }
+});
+
+test('picking links with several flicks in a row does not count as shaking the display off', async () => {
+  const { sim, controller, run, state } = await harness();
+  try {
+    await controller.open('Short.md');
+    // Five right/left flicks (turn and come back), a short pause between each.
+    for (let flick = 0; flick < 5; flick += 1) {
+      await run(`IMU 0 ${flick % 2 ? -200 : 200} 0 0`);
+      await run('TICK 100');
+      await run(`IMU 0 ${flick % 2 ? 150 : -150} 0 0`);
+      await run('TICK 100');
+      await run('IMU 0 0 0 0');
+      await run('TICK 400');
+    }
+    const view = await state();
+    assert.equal(view.screenOn, 1);
+    assert.notEqual(view.selectedText, '');
   } finally {
     sim.close();
   }

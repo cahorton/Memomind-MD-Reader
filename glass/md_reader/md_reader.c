@@ -31,7 +31,7 @@
 #define EVENT_AUTOSCROLL 6U
 #define EVENT_DIAG 7U
 
-#define GLASSES_VERSION 20U
+#define GLASSES_VERSION 21U
 #define DIAG_BYTES 120U
 
 #define OPEN_HEADER_BYTES 21U
@@ -97,6 +97,9 @@
 #define SHAKE_SWINGS 5U
 #define NOD_SWINGS 5U
 #define SWING_GAP_MS 700U
+/* A head shake is fast (a swing every 0.15-0.25 s); separate link flicks
+ * pause in between, so shake swings must follow within this. */
+#define SHAKE_GAP_MS 400U
 /* One nod (down and back up, or up and back down) opens the selected link.
  * While a link is selected, a page turn waits at least NOD_GUARD_MS so a nod
  * is not mistaken for a look down. */
@@ -128,8 +131,14 @@
 #define HOLD_RECENTER_MS 2500U
 #define RETURN_WINDOW_MS 6000U
 #define YAW_CONFIRM_SAMPLES 2U
+/* After a link turn, the next one waits for the head's return swing (the
+ * opposite direction, at half the turn threshold) and a short stillness,
+ * like the SDK's Web Bridge. A natural "look right" can have two bursts of
+ * speed; without this the second counted as a second link. Holding the head
+ * turned rearms after YAW_RETURN_TIMEOUT_MS. */
 #define YAW_MIN_LOCK_MS 350U
-#define YAW_QUIET_MS 200U
+#define YAW_QUIET_MS 150U
+#define YAW_RETURN_TIMEOUT_MS 1500U
 
 #define WINDOW_RETRY_MS 2500U
 #define NOTICE_DURATION_MS 1500U
@@ -149,6 +158,9 @@
 #define GUIDE_MARKER_HALF 4
 /* The document-position line sits this far right of the tilt-guide track. */
 #define DOC_LINE_OFFSET 11
+/* A fixed ring on the position line at mid-screen: "you are here". */
+#define DOC_DOT_SIZE 10
+#define RADIUS_CIRCLE 0x7FFF
 
 #define COLOR_TEXT 0xFFU
 #define COLOR_DIM 0xDBU
@@ -188,6 +200,7 @@ typedef struct {
     gm_plugin_lvgl_obj_t *guide_marker;
     gm_plugin_lvgl_obj_t *scroll_arrow;
     gm_plugin_lvgl_obj_t *doc_line;
+    gm_plugin_lvgl_obj_t *doc_dot;
     gm_plugin_lvgl_point_t doc_line_points[2];
     gm_plugin_lvgl_point_t underline_points[MAX_UNDERLINES][2];
     gm_plugin_lvgl_point_t track_points[2];
@@ -311,6 +324,9 @@ typedef struct {
     int8_t guide_zone;
     int16_t guide_y;
     uint8_t yaw_locked;
+    int8_t yaw_direction;
+    uint8_t yaw_returned;
+    uint8_t yaw_ignored_logged;
     int8_t yaw_candidate;
     uint8_t yaw_hits;
     uint32_t yaw_lock_elapsed;
@@ -659,6 +675,7 @@ static void update_doc_line(md_reader_t *self)
     int32_t top;
     int32_t bottom;
     if (self->doc_line == 0) return;
+    set_hidden(self, self->doc_dot, self->displayed == 0U);
     if (self->displayed == 0U) {
         set_hidden(self, self->doc_line, true);
         return;
@@ -751,6 +768,12 @@ static void calculate_layout(md_reader_t *self)
         layout_guide_ticks(self);
         self->ui->obj_set_size(self->guide_marker, GUIDE_MARKER_HALF * 2, GUIDE_MARKER_HALF * 2);
         self->guide_y = INT16_MIN;
+        /* The ring is centred on the position line at mid-screen. */
+        if (self->doc_dot != 0)
+            self->ui->obj_set_pos(self->doc_dot,
+                                  (int16_t)(x + DOC_LINE_OFFSET - DOC_DOT_SIZE / 2),
+                                  (int16_t)(self->viewport_y + self->viewport_height / 2 -
+                                            DOC_DOT_SIZE / 2));
     }
 }
 
@@ -1489,14 +1512,26 @@ static void update_yaw(md_reader_t *self, const gm_plugin_imu_sample_t *sample,
     if ((self->flags & FLAG_INVERT_YAW) != 0U) horizontal = -horizontal;
     abs_horizontal = horizontal < 0 ? -horizontal : horizontal;
     if (self->yaw_locked != 0U) {
-        /* Ignore the return swing until the head has settled. */
+        int8_t moving = horizontal < 0 ? -1 : 1;
         self->yaw_lock_elapsed += dt;
+        if (abs_horizontal >= (int32_t)self->turn_threshold / 2 &&
+            moving == -self->yaw_direction)
+            self->yaw_returned = 1U;
+        if (abs_horizontal >= (int32_t)self->turn_threshold &&
+            moving == self->yaw_direction && self->yaw_returned == 0U &&
+            self->yaw_lock_elapsed >= YAW_MIN_LOCK_MS &&
+            self->yaw_ignored_logged == 0U) {
+            self->yaw_ignored_logged = 1U;
+            diag(self, "ignored a second %s turn before the return (rate %ld)",
+                 moving > 0 ? "right" : "left", (long)horizontal);
+        }
         if (abs_horizontal < (int32_t)self->turn_threshold / 3)
             self->yaw_quiet_elapsed += dt;
         else
             self->yaw_quiet_elapsed = 0U;
-        if (self->yaw_lock_elapsed >= YAW_MIN_LOCK_MS &&
-            self->yaw_quiet_elapsed >= YAW_QUIET_MS) {
+        if (self->yaw_quiet_elapsed >= YAW_QUIET_MS &&
+            ((self->yaw_returned != 0U && self->yaw_lock_elapsed >= YAW_MIN_LOCK_MS) ||
+             self->yaw_lock_elapsed >= YAW_RETURN_TIMEOUT_MS)) {
             self->yaw_locked = 0U;
             self->yaw_hits = 0U;
         }
@@ -1511,8 +1546,13 @@ static void update_yaw(md_reader_t *self, const gm_plugin_imu_sample_t *sample,
         }
         if (++self->yaw_hits < YAW_CONFIRM_SAMPLES) return;
         self->yaw_locked = 1U;
+        self->yaw_direction = direction;
+        self->yaw_returned = 0U;
+        self->yaw_ignored_logged = 0U;
         self->yaw_lock_elapsed = 0U;
         self->yaw_quiet_elapsed = 0U;
+        diag(self, "link turn %s (rate %ld)", direction > 0 ? "right" : "left",
+             (long)horizontal);
         step_link(self, direction);
     } else {
         self->yaw_hits = 0U;
@@ -1559,7 +1599,7 @@ static void update_head_gestures(md_reader_t *self,
     bool sleep = (self->flags & FLAG_GESTURE_SLEEP) != 0U;
     char text[24];
     if (sleep && self->screen_off == 0U &&
-        count_swing(&self->shake_sign, &self->shake_swings, &self->shake_gap, SWING_GAP_MS,
+        count_swing(&self->shake_sign, &self->shake_swings, &self->shake_gap, SHAKE_GAP_MS,
                     horizontal, threshold, dt)) {
         if (self->shake_swings >= SHAKE_SWINGS) {
             self->shake_swings = 0U;
@@ -2246,17 +2286,34 @@ static gm_plugin_result_t create_ui(md_reader_t *self)
     self->guide_marker = self->ui->obj_create(self->root);
     self->scroll_arrow = create_line(self, self->root, COLOR_TEXT, 2);
     self->doc_line = create_line(self, self->root, COLOR_DIM, 2);
+    self->doc_dot = self->ui->obj_create(self->root);
     self->exit_label = create_label(self, COLOR_TEXT, GM_PLUGIN_LVGL_LABEL_CLIP);
     self->exit_arc = self->ui->arc_create(self->root);
     if (self->hint_label == 0 || self->footer_label == 0 ||
         self->guide_track == 0 || self->guide_tick[0] == 0 ||
         self->guide_tick[1] == 0 || self->guide_marker == 0 ||
-        self->scroll_arrow == 0 || self->doc_line == 0 ||
+        self->scroll_arrow == 0 || self->doc_line == 0 || self->doc_dot == 0 ||
         self->exit_label == 0 || self->exit_arc == 0)
         return GM_PLUGIN_ENOMEM;
     self->ui->style_set(self->footer_label, GM_PLUGIN_LVGL_STYLE_TEXT_ALIGN,
                         number(GM_PLUGIN_LVGL_TEXT_ALIGN_RIGHT),
                         GM_PLUGIN_LVGL_SELECTOR_MAIN);
+    clear_style_box(self, self->doc_dot);
+    self->ui->obj_clear_flag(self->doc_dot, GM_PLUGIN_LVGL_FLAG_SCROLLABLE);
+    self->ui->obj_set_size(self->doc_dot, DOC_DOT_SIZE, DOC_DOT_SIZE);
+    self->ui->style_set(self->doc_dot, GM_PLUGIN_LVGL_STYLE_RADIUS, number(RADIUS_CIRCLE),
+                        GM_PLUGIN_LVGL_SELECTOR_MAIN);
+    self->ui->style_set(self->doc_dot, GM_PLUGIN_LVGL_STYLE_BG_COLOR, color(COLOR_BLACK),
+                        GM_PLUGIN_LVGL_SELECTOR_MAIN);
+    self->ui->style_set(self->doc_dot, GM_PLUGIN_LVGL_STYLE_BG_OPA,
+                        number(GM_PLUGIN_LVGL_OPA_COVER), GM_PLUGIN_LVGL_SELECTOR_MAIN);
+    self->ui->style_set(self->doc_dot, GM_PLUGIN_LVGL_STYLE_BORDER_COLOR, color(COLOR_TEXT),
+                        GM_PLUGIN_LVGL_SELECTOR_MAIN);
+    self->ui->style_set(self->doc_dot, GM_PLUGIN_LVGL_STYLE_BORDER_OPA,
+                        number(GM_PLUGIN_LVGL_OPA_COVER), GM_PLUGIN_LVGL_SELECTOR_MAIN);
+    self->ui->style_set(self->doc_dot, GM_PLUGIN_LVGL_STYLE_BORDER_WIDTH, number(2),
+                        GM_PLUGIN_LVGL_SELECTOR_MAIN);
+    self->ui->obj_add_flag(self->doc_dot, GM_PLUGIN_LVGL_FLAG_HIDDEN);
     clear_style_box(self, self->guide_marker);
     self->ui->obj_clear_flag(self->guide_marker, GM_PLUGIN_LVGL_FLAG_SCROLLABLE);
     self->ui->style_set(self->guide_marker, GM_PLUGIN_LVGL_STYLE_BG_OPA,
@@ -2443,6 +2500,7 @@ static void on_stop(void *opaque)
     self->guide_marker = 0;
     self->scroll_arrow = 0;
     self->doc_line = 0;
+    self->doc_dot = 0;
     for (uint16_t index = 0U; index < MAX_UNDERLINES; ++index)
         self->underline[index] = 0;
     for (uint16_t index = 0U; index < MAX_SELECT_BOXES; ++index)

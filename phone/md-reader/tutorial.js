@@ -21,6 +21,7 @@ const startHere = pages(`
 # Start here
 The square on the right is your head. To scroll down, look "below" the lower line. To scroll up, look "above" the upper line. By default, you have to reset (look level) between each page scroll.
 Tap to pause head controls; tap again to resume. To recenter, tap, wait, then tap again.
+The fat bar all the way to the right shows your position in the document.
 `, `
 ## Display and links
 Shaking "no" turns the display off. Nod or press a button to turn it on, then look ahead while it recenters.
