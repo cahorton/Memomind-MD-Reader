@@ -75,13 +75,16 @@ Head tracking details (all adjustable in the phone plugin's **Head control** pan
   `keep current` holds whatever level the glasses had; 1–10 sets a fixed level.
   The glasses release the hold when MD Reader stops.
 - **Turn needed for links** (default 120, raw gyro units): a flick must exceed
-  this for two samples in a row. A detected turn moves at most one link per
-  0.5 s, however many bursts of speed it has. The head's swing back (the other
-  way, at half the threshold) never steps; after it and 0.15 s of stillness
-  the next turn counts. To go back a link, flick left from center. A turn that
-  is still fast after 0.5 s, with no swing back, steps once more; with no swing
-  back at all, turns rearm after 1.5 s. Each accepted turn, and the first one
-  ignored inside 0.5 s, is in the Glasses log.
+  this for two samples in a row. Looking right moves to the next link (down),
+  looking left to the previous one (up). One head movement moves at most one
+  link, however long it stays fast, and steps are at least 0.5 s apart. The
+  swing back toward center never steps: it is the other way, at least a
+  quarter of the turn's peak speed (so the small bounce at the end of a turn
+  does not count). After it and 0.2 s of stillness, the next turn counts. With
+  no swing back, turns rearm after 2 s, and a swing the other way within the
+  next 4 s is still taken as the return. To go back a link, flick left from
+  center. The Glasses log shows each step and a summary of the turn (peak
+  speed, how long it was fast, the swing back).
 - Link turns are ignored while a tilt is active, so looking up and to the side
   never does both.
 - An optional **tilt guide** in the right margin shows where your head is

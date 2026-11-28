@@ -1180,8 +1180,16 @@ test('the page count is exact soon after opening: the rest is laid out in the ba
   }
 });
 
-test('link turns: at most one step per half second; the swing back never steps', async () => {
+test('link turns: one movement moves one link; the swing back never steps', async () => {
   const { sim, controller, run, state, diagnostics } = await harness();
+  const flick = async (rate, back) => {
+    await run(`IMU 0 ${rate} 0 0`);
+    await run('TICK 100');
+    await run(`IMU 0 ${back} 0 0`);
+    await run('TICK 100');
+    await run('IMU 0 0 0 0');
+    await run('TICK 400');
+  };
   try {
     await controller.open('Short.md');
     // A look right with two bursts of speed 0.3 s apart: one link.
@@ -1192,40 +1200,53 @@ test('link turns: at most one step per half second; the swing back never steps',
     await run('IMU 0 200 0 0');
     await run('TICK 100');
     assert.equal((await state()).selectedText, 'the other note');
-    assert.ok(diagnostics.some((line) => line.startsWith('ignored a right turn within 0.5 s')), diagnostics.join('\n'));
-    // Coming back to centre does not step back.
+    // Coming back to center does not step back.
     await run('IMU 0 -150 0 0');
     await run('TICK 100');
     await run('IMU 0 0 0 0');
     await run('TICK 300');
     assert.equal((await state()).selectedText, 'the other note');
+    assert.ok(diagnostics.some((line) => /turn peak 200, fast \d+ ms; back 150 \(return\)/u.test(line)),
+      diagnostics.join('\n'));
     // The next look right steps once.
-    await run('IMU 0 200 0 0');
-    await run('TICK 100');
-    await run('IMU 0 -150 0 0');
+    await flick(200, -150);
+    assert.equal((await state()).selectedText, 'Long > Section 33');
+    // One slow, long turn right (1.2 s fast): still only one link.
+    await run('IMU 0 800 0 0');
+    await run('TICK 1200');
+    assert.equal((await state()).selectedText, 'Nowhere');
+    // The small bounce at the end of the turn is not the return...
+    await run('IMU 0 -100 0 0');
     await run('TICK 100');
     await run('IMU 0 0 0 0');
     await run('TICK 400');
-    assert.equal((await state()).selectedText, 'Long > Section 33');
-    // One long turn right: a step at the start, then one more each half
-    // second it keeps going (Short has 3 links, so it wraps to the first).
-    await run('IMU 0 200 0 0');
+    // ...so a second burst right still does not step,
+    await run('IMU 0 300 0 0');
+    await run('TICK 100');
+    // and the real swing back (fast) does not step left either.
+    await run('IMU 0 -600 0 0');
+    await run('TICK 200');
+    await run('IMU 0 0 0 0');
     await run('TICK 400');
     assert.equal((await state()).selectedText, 'Nowhere');
-    await run('TICK 300');
+    // Holding the head turned (no return) rearms after 2 s, and the late
+    // swing back is still taken as the return.
+    await flick(200, 0);
     assert.equal((await state()).selectedText, 'the other note');
-    // Holding the head turned (no return) rearms after 1.5 s.
-    await run('IMU 0 0 0 0');
-    await run('TICK 1700');
-    await run('IMU 0 200 0 0');
-    await run('TICK 100');
-    assert.equal((await state()).selectedText, 'Long > Section 33');
+    await run('TICK 1800');
+    await flick(-200, 0);
+    assert.equal((await state()).selectedText, 'the other note');
+    assert.ok(diagnostics.some((line) => line.startsWith('link turn left taken as the return')),
+      diagnostics.join('\n'));
+    // A left flick from center then goes back a link (wrapping to the last).
+    await flick(-200, 150);
+    assert.equal((await state()).selectedText, 'Nowhere');
   } finally {
     sim.close();
   }
 });
 
-test('a fixed ring marks the middle of the position line', async () => {
+test('a fixed square marks the middle of the position line', async () => {
   const { sim, controller, run, state } = await harness();
   try {
     await controller.open('Long.md');
@@ -1233,7 +1254,7 @@ test('a fixed ring marks the middle of the position line', async () => {
     assert.deepEqual(view.docDot, [view.docLineX, view.middle, 10]);
     for (let page = 0; page < 5; page += 1) await run(`BTN ${BUTTON.down} ${ACTION.trigger}`);
     view = await state();
-    assert.deepEqual(view.docDot, [view.docLineX, view.middle, 10], 'the ring does not move');
+    assert.deepEqual(view.docDot, [view.docLineX, view.middle, 10], 'the square does not move');
   } finally {
     sim.close();
   }
