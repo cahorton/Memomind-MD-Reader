@@ -101,8 +101,11 @@ Head tracking details (all adjustable in the phone plugin's **Head control** pan
 shows where you are in the note. Its full length (the text area's height)
 stands for the whole note and slides so your reading position is the screen's
 middle: on opening, its top is at the middle; on the last page, its bottom is.
-Only the part over the text area is drawn. It moves by page number once the
-note's page count is known, and by position in the text before that.
+Only the part over the text area is drawn. It moves by page number out of
+the page count. Until the end of the note has been laid out, the count is
+estimated from how much text the pages so far held (blank lines included),
+so each page turn moves the line about the same amount, with no jump when the
+real count becomes known.
 
 On the glasses, links are underlined. The highlighted link gets a box drawn
 around each line it covers, or with **Highlighted link: Inverted**, a light

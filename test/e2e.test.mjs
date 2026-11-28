@@ -1101,16 +1101,32 @@ test('the document-position line: top at the middle on opening, bottom at the mi
     // Text area: y 40 to 301, middle 170.
     assert.deepEqual(view.docLine, [view.middle, view.viewportBottom]);
     const tops = [];
+    const lines = [view.docLine];
     while (true) {
       await run(`BTN ${BUTTON.down} ${ACTION.trigger}`);
       view = await state();
       if (view.hint === 'End of note') break;
       tops.push(view.docLine[0]);
+      lines[view.pageIndex] = view.docLine;
     }
     // It only moves up as you read on (clipped at the top of the text area).
     assert.ok(tops.every((top, index) => index === 0 || top <= tops[index - 1]));
     assert.equal(view.complete, 1);
     assert.deepEqual(view.docLine, [view.viewportTop, view.middle]);
+    // On the way down the page count was estimated; on the way back it is
+    // known. The line should be in (nearly) the same place on every page.
+    const lastPage = view.pageIndex;
+    // Where the (possibly cut off) line's top really is, from its visible end.
+    const length = view.viewportBottom - view.viewportTop;
+    const topOf = (line) => (line[0] > view.viewportTop ? line[0] : line[1] - length);
+    const steps = lines.slice(1).map((line, index) => topOf(lines[index]) - topOf(line));
+    const even = length / lastPage;
+    // Every page turn moves it up, by about one page's share, including the
+    // last turn, when the estimated page count becomes exact.
+    assert.ok(steps.every((step) => step >= 0 && step <= even * 2 + 1), steps.join(','));
+    for (let index = lastPage - 1; index >= 1; index -= 1) {
+      await run(`BTN ${BUTTON.up} ${ACTION.trigger}`);
+    }
     // Back to the start: top at the middle again.
     await controller.jumpTo(0);
     view = await state();

@@ -31,7 +31,7 @@
 #define EVENT_AUTOSCROLL 6U
 #define EVENT_DIAG 7U
 
-#define GLASSES_VERSION 18U
+#define GLASSES_VERSION 19U
 #define DIAG_BYTES 120U
 
 #define OPEN_HEADER_BYTES 21U
@@ -628,14 +628,15 @@ static void layout_guide_ticks(md_reader_t *self)
  * Where you are in the document: a vertical line whose full length (the
  * text area's height) stands for the whole note, slid so the reading position
  * sits at the screen's middle. At the start its top is at the middle; at the
- * end its bottom is. Only the part over the text area is drawn.
+ * end its bottom is. Only the part over the text area is drawn. It moves by
+ * page number out of the page count, estimated until the end of the note has
+ * been laid out.
  */
 static void update_doc_line(md_reader_t *self)
 {
     int32_t length = self->viewport_height;
     int32_t middle = self->viewport_y + length / 2;
-    uint32_t num;
-    uint32_t den;
+    uint32_t pages;
     uint32_t permille;
     int32_t top;
     int32_t bottom;
@@ -645,14 +646,22 @@ static void update_doc_line(md_reader_t *self)
         return;
     }
     if (self->doc_complete != 0U) {
-        /* Page count known: first page 0, last page 1. */
-        num = self->current_page;
-        den = self->page_count > 1U ? self->page_count - 1U : 1U;
+        pages = self->page_count;
     } else {
-        num = self->page_starts[self->current_page];
-        den = self->total_bytes != 0U ? self->total_bytes : 1U;
+        /* Not reached the end yet: estimate the page count from how much text
+         * the pages laid out so far held (blank lines included), so the line
+         * moves by pages throughout and barely shifts once the count is known. */
+        uint32_t laid_out = self->page_count > 1U
+            ? self->page_starts[self->page_count - 1U] : self->built_end;
+        uint32_t laid_pages = self->page_count > 1U ? self->page_count - 1U : 1U;
+        uint32_t per_page = laid_out / laid_pages;
+        if (per_page == 0U) per_page = 1U;
+        pages = (self->total_bytes + per_page - 1U) / per_page;
+        /* There is at least one page after this one. */
+        if (pages < (uint32_t)self->current_page + 2U) pages = self->current_page + 2U;
     }
-    permille = num <= UINT32_MAX / 1000U ? num * 1000U / den : num / (den / 1000U + 1U);
+    /* First page 0, last page 1000. */
+    permille = pages > 1U ? (uint32_t)self->current_page * 1000U / (pages - 1U) : 0U;
     if (permille > 1000U) permille = 1000U;
     top = middle - length * (int32_t)permille / 1000;
     bottom = top + length;
