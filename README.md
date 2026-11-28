@@ -7,13 +7,17 @@ can be followed and retraced.
 
 ## Tutorial
 
-The phone plugin has a built-in **MD Reader Tutorial** folder of four linked
-notes (`phone/md-reader/tutorial.js`), written as one short step per glasses
-page with page breaks, so each set of practice links shares a page. It covers turning pages and the tilt
-guide, practice picking between links and going back, a long note for
-continuous scrolling, and display and brightness. It opens on the glasses on
-first start. **Hide tutorial** under the vault list removes it, and **Show
-the tutorial again** under Imported files brings it back.
+The phone plugin has a built-in **MD Reader Tutorial** folder
+(`phone/md-reader/tutorial.js`): ten glasses pages in three linked notes,
+written with page breaks so each page is one screen and every action sits
+next to its undo. **Start here** (4 pages) covers turning pages, the tilt
+guide, pausing and recentring, the display and links, and ends on two links
+to practise with. **Links and going back** (2) has more practice links;
+**Continuous scrolling** (4) covers continuous mode and auto-scroll, with
+pages to scroll through, and ends with brightness and hiding the tutorial.
+It opens on the glasses on first start. **Hide tutorial** under the vault
+list removes it, and **Show the tutorial again** under Imported files brings
+it back.
 
 ## Controls
 

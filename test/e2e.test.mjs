@@ -1026,7 +1026,7 @@ test('the tutorial: page to the end of Start here, pick between its two links, o
     await run('TICK 120');
     view = await state();
     assert.equal(view.title, '2 Links and going back');
-    assert.equal(view.links >= 4, true);
+    assert.equal(view.links, 3);
     await run(`BTN ${BUTTON.primary} ${ACTION.long}`);
     await run(`BTN ${BUTTON.primary} ${ACTION.release}`);
     view = await state();

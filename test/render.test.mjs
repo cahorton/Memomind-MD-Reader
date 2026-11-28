@@ -181,10 +181,9 @@ test('the built-in tutorial links only to itself, and its heading links land', a
       }
     }
   }
-  // The continuous-scrolling part: one page per stretch, Stretch 1 to 8.
-  const continuous = renderMarkdown(TUTORIAL_NOTES[paths.find((path) => path.includes('Continuous'))]).text;
-  assert.deepEqual(continuous.match(/Stretch \d+/gu), [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `Stretch ${n}`));
-  assert.ok(continuous.split('\f').length >= 13);
+  // Ten pages in all, one per page break.
+  const pages = paths.map((path) => renderMarkdown(TUTORIAL_NOTES[path]).text.split('\f').length);
+  assert.equal(pages.reduce((sum, count) => sum + count, 0), 10);
 });
 
 test('page breaks become a form feed line; no blank line follows headings', () => {
