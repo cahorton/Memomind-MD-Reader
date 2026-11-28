@@ -80,9 +80,9 @@ Head tracking details (all adjustable in the phone plugin's **Head control** pan
   link, however long it stays fast, and steps are at least 0.5 s apart. The
   swing back toward center never steps: it is the other way, at least a
   quarter of the turn's peak speed (so the small bounce at the end of a turn
-  does not count). After it and 0.2 s of stillness, the next turn counts. With
-  no swing back, turns rearm after 2 s, and a swing the other way within the
-  next 4 s is still taken as the return. To go back a link, flick left from
+  does not count). After it and 0.1 s of stillness, the next turn counts. With
+  no fast swing back, turns rearm 0.7 s after the step, and a swing the other
+  way within the next 2.5 s is still taken as the return. To go back a link, flick left from
   center. The Glasses log shows each step and a summary of the turn (peak
   speed, how long it was fast, the swing back).
 - Link turns are ignored while a tilt is active, so looking up and to the side
@@ -242,9 +242,11 @@ shows `vRELEASE`, or a warning when the glasses report a different number
   works. Swing counts and gaps are `SHAKE_SWINGS` / `NOD_SWINGS` /
   `SWING_GAP_MS` in `md_reader.c`.
 
-- The IMU axis signs are inferred from the SDK's `imu` example: pitch rises when
-  you look up, and `gyro_x - gyro_y` is negative when you turn left. If either
-  is reversed on the glasses, use **Swap up/down** / **Swap left/right**.
+- IMU axis signs: pitch rises when you look up, and `gyro_y - gyro_x` is
+  positive when you turn right. The left/right sign was checked on real
+  glasses in release 24 (the SDK example's sign was backwards); release 25
+  clears a saved **Swap left/right** once, since it was the workaround. If
+  either is reversed on your glasses, use **Swap up/down** / **Swap left/right**.
 - Default thresholds are guesses until tried on a real head.
 - Gray levels (`0xDB` dim text, `0x92` guide) assume the 8-bit LVGL color maps
   to brightness. Check them on the display.

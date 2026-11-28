@@ -31,7 +31,7 @@
 #define EVENT_AUTOSCROLL 6U
 #define EVENT_DIAG 7U
 
-#define GLASSES_VERSION 24U
+#define GLASSES_VERSION 25U
 #define DIAG_BYTES 120U
 
 #define OPEN_HEADER_BYTES 21U
@@ -140,9 +140,9 @@
  * by YAW_RETURN_TIMEOUT_MS they rearm anyway, and the next swing the other
  * way within YAW_OWED_RETURN_MS is still taken as the return. */
 #define YAW_STEP_INTERVAL_MS 500U
-#define YAW_QUIET_MS 200U
-#define YAW_RETURN_TIMEOUT_MS 2000U
-#define YAW_OWED_RETURN_MS 4000U
+#define YAW_QUIET_MS 100U
+#define YAW_RETURN_TIMEOUT_MS 700U
+#define YAW_OWED_RETURN_MS 2500U
 
 #define WINDOW_RETRY_MS 2500U
 #define NOTICE_DURATION_MS 1500U
@@ -1517,7 +1517,8 @@ static void update_pitch(md_reader_t *self, int16_t pitch, uint32_t dt)
 static void update_yaw(md_reader_t *self, const gm_plugin_imu_sample_t *sample,
                        uint32_t dt)
 {
-    int32_t horizontal = (int32_t)sample->gyro_raw[0] - sample->gyro_raw[1];
+    /* Positive is a turn to the right (checked on hardware in release 24). */
+    int32_t horizontal = (int32_t)sample->gyro_raw[1] - sample->gyro_raw[0];
     int32_t vertical = sample->gyro_raw[2];
     int32_t abs_horizontal;
     int32_t abs_vertical = vertical < 0 ? -vertical : vertical;
@@ -1632,7 +1633,8 @@ static void update_head_gestures(md_reader_t *self,
                                  const gm_plugin_imu_sample_t *sample,
                                  uint32_t dt)
 {
-    int32_t horizontal = (int32_t)sample->gyro_raw[0] - sample->gyro_raw[1];
+    /* Positive is a turn to the right (checked on hardware in release 24). */
+    int32_t horizontal = (int32_t)sample->gyro_raw[1] - sample->gyro_raw[0];
     int32_t vertical = sample->gyro_raw[2];
     int32_t threshold = (int32_t)self->turn_threshold;
     bool sleep = (self->flags & FLAG_GESTURE_SLEEP) != 0U;
