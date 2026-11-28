@@ -31,7 +31,7 @@
 #define EVENT_AUTOSCROLL 6U
 #define EVENT_DIAG 7U
 
-#define GLASSES_VERSION 17U
+#define GLASSES_VERSION 18U
 #define DIAG_BYTES 120U
 
 #define OPEN_HEADER_BYTES 21U
@@ -142,6 +142,8 @@
 /* The tilt guide's track spans +/- this many degrees from neutral. */
 #define GUIDE_RANGE_DEG 40
 #define GUIDE_MARKER_HALF 4
+/* The document-position line sits this far right of the tilt-guide track. */
+#define DOC_LINE_OFFSET 11
 
 #define COLOR_TEXT 0xFFU
 #define COLOR_DIM 0xDBU
@@ -180,6 +182,8 @@ typedef struct {
     gm_plugin_lvgl_obj_t *guide_tick[2];
     gm_plugin_lvgl_obj_t *guide_marker;
     gm_plugin_lvgl_obj_t *scroll_arrow;
+    gm_plugin_lvgl_obj_t *doc_line;
+    gm_plugin_lvgl_point_t doc_line_points[2];
     gm_plugin_lvgl_point_t underline_points[MAX_UNDERLINES][2];
     gm_plugin_lvgl_point_t track_points[2];
     gm_plugin_lvgl_point_t tick_points[2][2];
@@ -563,6 +567,7 @@ static void update_footer(md_reader_t *self)
 }
 
 static void show_arrow(md_reader_t *self, int8_t direction);
+static void update_doc_line(md_reader_t *self);
 
 static void show_message(md_reader_t *self, const char *text)
 {
@@ -578,6 +583,7 @@ static void show_message(md_reader_t *self, const char *text)
         set_hidden(self, self->bold_line[index], true);
     self->page_heading_count = 0U;
     show_arrow(self, 0);
+    update_doc_line(self);
     update_footer(self);
     update_hint(self);
 }
@@ -616,6 +622,52 @@ static void layout_guide_ticks(md_reader_t *self)
         self->tick_points[tick][1].y = y;
         self->ui->line_set_points(self->guide_tick[tick], self->tick_points[tick], 2U);
     }
+}
+
+/*
+ * Where you are in the document: a vertical line whose full length (the
+ * text area's height) stands for the whole note, slid so the reading position
+ * sits at the screen's middle. At the start its top is at the middle; at the
+ * end its bottom is. Only the part over the text area is drawn.
+ */
+static void update_doc_line(md_reader_t *self)
+{
+    int32_t length = self->viewport_height;
+    int32_t middle = self->viewport_y + length / 2;
+    uint32_t num;
+    uint32_t den;
+    uint32_t permille;
+    int32_t top;
+    int32_t bottom;
+    if (self->doc_line == 0) return;
+    if (self->displayed == 0U) {
+        set_hidden(self, self->doc_line, true);
+        return;
+    }
+    if (self->doc_complete != 0U) {
+        /* Page count known: first page 0, last page 1. */
+        num = self->current_page;
+        den = self->page_count > 1U ? self->page_count - 1U : 1U;
+    } else {
+        num = self->page_starts[self->current_page];
+        den = self->total_bytes != 0U ? self->total_bytes : 1U;
+    }
+    permille = num <= UINT32_MAX / 1000U ? num * 1000U / den : num / (den / 1000U + 1U);
+    if (permille > 1000U) permille = 1000U;
+    top = middle - length * (int32_t)permille / 1000;
+    bottom = top + length;
+    if (top < self->viewport_y) top = self->viewport_y;
+    if (bottom > self->viewport_y + length) bottom = self->viewport_y + length;
+    if (bottom <= top) {
+        set_hidden(self, self->doc_line, true);
+        return;
+    }
+    self->doc_line_points[0].x = self->display_width - SIDE_MARGIN - GUIDE_WIDTH / 2 + DOC_LINE_OFFSET;
+    self->doc_line_points[0].y = top;
+    self->doc_line_points[1].x = self->doc_line_points[0].x;
+    self->doc_line_points[1].y = bottom;
+    self->ui->line_set_points(self->doc_line, self->doc_line_points, 2U);
+    set_hidden(self, self->doc_line, false);
 }
 
 static void calculate_layout(md_reader_t *self)
@@ -1021,6 +1073,7 @@ static void render_page(md_reader_t *self, uint16_t index, uint16_t select_id)
     apply_selection(self);
     /* Only a page turn gets an arrow; opening or jumping clears it. */
     show_arrow(self, self->arrow_pending);
+    update_doc_line(self);
     self->arrow_pending = 0;
     self->auto_elapsed = 0U;
     update_footer(self);
@@ -2135,12 +2188,13 @@ static gm_plugin_result_t create_ui(md_reader_t *self)
     self->guide_tick[1] = create_line(self, self->root, COLOR_FAINT, 1);
     self->guide_marker = self->ui->obj_create(self->root);
     self->scroll_arrow = create_line(self, self->root, COLOR_TEXT, 2);
+    self->doc_line = create_line(self, self->root, COLOR_DIM, 2);
     self->exit_label = create_label(self, COLOR_TEXT, GM_PLUGIN_LVGL_LABEL_CLIP);
     self->exit_arc = self->ui->arc_create(self->root);
     if (self->hint_label == 0 || self->footer_label == 0 ||
         self->guide_track == 0 || self->guide_tick[0] == 0 ||
         self->guide_tick[1] == 0 || self->guide_marker == 0 ||
-        self->scroll_arrow == 0 ||
+        self->scroll_arrow == 0 || self->doc_line == 0 ||
         self->exit_label == 0 || self->exit_arc == 0)
         return GM_PLUGIN_ENOMEM;
     self->ui->style_set(self->footer_label, GM_PLUGIN_LVGL_STYLE_TEXT_ALIGN,
@@ -2329,6 +2383,7 @@ static void on_stop(void *opaque)
     self->guide_tick[0] = self->guide_tick[1] = 0;
     self->guide_marker = 0;
     self->scroll_arrow = 0;
+    self->doc_line = 0;
     for (uint16_t index = 0U; index < MAX_UNDERLINES; ++index)
         self->underline[index] = 0;
     for (uint16_t index = 0U; index < MAX_SELECT_BOXES; ++index)

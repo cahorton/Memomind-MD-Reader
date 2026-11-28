@@ -97,6 +97,13 @@ Head tracking details (all adjustable in the phone plugin's **Head control** pan
   as the capabilities they offer, IMU and display call results, settings
   received, gestures and shake swings. **Copy log** to share it.
 
+**Document position:** a thin vertical line just right of the tilt guide
+shows where you are in the note. Its full length (the text area's height)
+stands for the whole note and slides so your reading position is the screen's
+middle: on opening, its top is at the middle; on the last page, its bottom is.
+Only the part over the text area is drawn. It moves by page number once the
+note's page count is known, and by position in the text before that.
+
 On the glasses, links are underlined. The highlighted link gets a box drawn
 around each line it covers, or with **Highlighted link: Inverted**, a light
 box with the link text in dark. (LVGL's own label text selection showed only

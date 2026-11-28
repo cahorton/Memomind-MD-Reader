@@ -1092,3 +1092,34 @@ test('a page break starts a new glasses page, keeping its links together', async
     sim.close();
   }
 });
+
+test('the document-position line: top at the middle on opening, bottom at the middle at the end', async () => {
+  const { sim, controller, run, state } = await harness();
+  try {
+    await controller.open('Long.md');
+    let view = await state();
+    // Text area: y 40 to 301, middle 170.
+    assert.deepEqual(view.docLine, [view.middle, view.viewportBottom]);
+    const tops = [];
+    while (true) {
+      await run(`BTN ${BUTTON.down} ${ACTION.trigger}`);
+      view = await state();
+      if (view.hint === 'End of note') break;
+      tops.push(view.docLine[0]);
+    }
+    // It only moves up as you read on (clipped at the top of the text area).
+    assert.ok(tops.every((top, index) => index === 0 || top <= tops[index - 1]));
+    assert.equal(view.complete, 1);
+    assert.deepEqual(view.docLine, [view.viewportTop, view.middle]);
+    // Back to the start: top at the middle again.
+    await controller.jumpTo(0);
+    view = await state();
+    assert.deepEqual(view.docLine, [view.middle, view.viewportBottom]);
+    // A note that fits one page counts as the start.
+    await controller.open('Other.md');
+    view = await state();
+    assert.deepEqual(view.docLine, [view.middle, view.viewportBottom]);
+  } finally {
+    sim.close();
+  }
+});

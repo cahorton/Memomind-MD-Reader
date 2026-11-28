@@ -25,7 +25,7 @@ Shaking "no" turns the display off. Nod or press a button to turn it on, then lo
 Turn your head right or left to select a link. Nod once to open it, long-press to come back.
 `, `
 ## Practice
-Select one of these and nod to open it. Long-press to come back. (With nothing to come back to, a long press counts down to exit: let go to cancel.)
+Select one of these and nod to open it. Long-press to come back. (With no links, a long press counts down to exit: let go to cancel.)
 - [[2 Links and going back|Links and going back]]
 - [[3 Continuous scrolling|Continuous scrolling]]
 `);
