@@ -1108,6 +1108,11 @@ test('the document-position line: top at the middle on opening, bottom at the mi
       if (view.hint === 'End of note') break;
       tops.push(view.docLine[0]);
       lines[view.pageIndex] = view.docLine;
+      // Always "page / pages", the total estimated until the end is known.
+      const footer = /^(\d+) \/ (\d+)$/u.exec(view.footer);
+      assert.ok(footer, `footer "${view.footer}"`);
+      assert.equal(Number(footer[1]), view.pageIndex + 1);
+      assert.ok(Number(footer[2]) > view.pageIndex);
     }
     // It only moves up as you read on (clipped at the top of the text area).
     assert.ok(tops.every((top, index) => index === 0 || top <= tops[index - 1]));
@@ -1135,6 +1140,35 @@ test('the document-position line: top at the middle on opening, bottom at the mi
     await controller.open('Other.md');
     view = await state();
     assert.deepEqual(view.docLine, [view.middle, view.viewportBottom]);
+  } finally {
+    sim.close();
+  }
+});
+
+test('the page count is exact soon after opening: the rest is laid out in the background', async () => {
+  const { sim, controller, run, state, diagnostics } = await harness();
+  try {
+    await controller.open('Long.md');
+    // One second, in short ticks so each window request is answered.
+    for (let tick = 0; tick < 10; tick += 1) await run('TICK 100');
+    let view = await state();
+    assert.equal(view.complete, 1);
+    assert.equal(view.footer, `1 / ${view.pageCount}`);
+    assert.ok(view.pageCount > 20);
+    assert.equal(controller.page.pageCount, view.pageCount, 'the phone hears the exact count');
+    assert.ok(diagnostics.includes(`laid out all ${view.pageCount} pages`));
+    // The page on screen keeps its link, and still does after reopening.
+    assert.equal(view.links, 1);
+    await controller.open('Long.md');
+    await run('TICK 100');
+    view = await state();
+    assert.equal(view.links, 1);
+    await run(`BTN ${BUTTON.right} ${ACTION.trigger}`);
+    assert.equal((await state()).selectedText, 'Short');
+    // Paging still shows the right text after the scan moved the window.
+    await run(`BTN ${BUTTON.down} ${ACTION.trigger}`);
+    view = await state();
+    assert.equal(view.page, decoder.decode(controller.current.bytes.subarray(controller.page.pageStart, controller.page.pageEnd)).replace(/\n$/u, ''));
   } finally {
     sim.close();
   }

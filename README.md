@@ -120,8 +120,11 @@ that fall short are logged in the Glasses log with their peak speed, which
 tells you where to set the slider. While a link is highlighted, a page turn waits at least 1 s and never
 happens mid-nod, so a nod is not taken as a look down; a look down that you
 hold still turns the page as usual.
-The status line shows the link count or a notice, plus `page / total` (or
-`page  percent%` until the end of the note has been reached).
+The status line shows the link count or a notice, plus `page / total`. After a
+note is shown, the glasses lay out the rest of it in the background (measuring
+only, while idle), so for notes up to 256 KB the total is exact within about a
+second. Until then, and for longer documents, the total is estimated from the
+text per page laid out so far (the same estimate the position line uses).
 
 ## How it works
 

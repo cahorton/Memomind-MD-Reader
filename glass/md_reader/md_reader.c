@@ -31,7 +31,7 @@
 #define EVENT_AUTOSCROLL 6U
 #define EVENT_DIAG 7U
 
-#define GLASSES_VERSION 19U
+#define GLASSES_VERSION 20U
 #define DIAG_BYTES 120U
 
 #define OPEN_HEADER_BYTES 21U
@@ -64,6 +64,11 @@
 #define NO_LINK UINT16_C(0xFFFF)
 #define NO_PAGE UINT16_C(0xFFFF)
 #define SEEK_STEPS_PER_CALL 64U
+/* After a note is shown, the rest is laid out in the background (measuring
+ * only) so the page count is exact soon after opening. Very long documents
+ * skip it and keep the estimate. */
+#define SCAN_LIMIT_BYTES (256U * 1024U)
+#define SCAN_PAGES_PER_LOOP 4U
 
 #define BUILD_OK 0
 #define BUILD_NEED_WINDOW 1
@@ -215,6 +220,7 @@ typedef struct {
     uint32_t page_starts[MAX_PAGES];
     uint16_t page_count;
     uint8_t doc_complete;
+    uint8_t scan_failed;
     uint16_t current_page;
     uint8_t displayed;
 
@@ -469,6 +475,28 @@ static uint16_t selected_link_id(const md_reader_t *self)
     return self->page_links[self->selected].id;
 }
 
+/*
+ * The note's page count: exact once its end has been laid out, estimated
+ * before that from how much text the pages laid out so far held (blank lines
+ * included), and never less than one more than the current page.
+ */
+static uint32_t page_total(const md_reader_t *self)
+{
+    uint32_t laid_out;
+    uint32_t laid_pages;
+    uint32_t per_page;
+    uint32_t pages;
+    if (self->doc_complete != 0U) return self->page_count;
+    laid_out = self->page_count > 1U ? self->page_starts[self->page_count - 1U]
+                                     : self->built_end;
+    laid_pages = self->page_count > 1U ? self->page_count - 1U : 1U;
+    per_page = laid_out / laid_pages;
+    if (per_page == 0U) per_page = 1U;
+    pages = (self->total_bytes + per_page - 1U) / per_page;
+    if (pages < (uint32_t)self->current_page + 2U) pages = self->current_page + 2U;
+    return pages;
+}
+
 static void send_page(md_reader_t *self)
 {
     uint8_t data[20];
@@ -479,7 +507,7 @@ static void send_page(md_reader_t *self)
     write_u32(data + 6, self->page_starts[self->current_page]);
     write_u32(data + 10, self->built_end);
     write_u16(data + 14, self->current_page);
-    write_u16(data + 16, self->doc_complete != 0U ? self->page_count : 0U);
+    write_u16(data + 16, (uint16_t)page_total(self));
     write_u16(data + 18, selected_link_id(self));
     (void)self->host->bt_send(MD_EVENT_CHANNEL, data, sizeof(data));
 }
@@ -549,20 +577,10 @@ static void update_footer(md_reader_t *self)
         self->ui->label_set_text(self->footer_label, "");
         return;
     }
-    if (self->doc_complete != 0U) {
-        self->libc->snprintf(text, sizeof(text), "%u / %u",
-                             (unsigned int)self->current_page + 1U,
-                             (unsigned int)self->page_count);
-    } else {
-        /* 32-bit only: the RV32 target has no 64-bit division helper. */
-        uint32_t start = self->page_starts[self->current_page];
-        uint32_t percent = self->total_bytes < 100U ? 0U :
-            start < UINT32_MAX / 100U ? start * 100U / self->total_bytes
-                                      : start / (self->total_bytes / 100U);
-        self->libc->snprintf(text, sizeof(text), "%u  %u%%",
-                             (unsigned int)self->current_page + 1U,
-                             (unsigned int)percent);
-    }
+    /* Always "page / pages"; the total is estimated until the end is known. */
+    self->libc->snprintf(text, sizeof(text), "%u / %lu",
+                         (unsigned int)self->current_page + 1U,
+                         (unsigned long)page_total(self));
     self->ui->label_set_text(self->footer_label, text);
 }
 
@@ -645,21 +663,7 @@ static void update_doc_line(md_reader_t *self)
         set_hidden(self, self->doc_line, true);
         return;
     }
-    if (self->doc_complete != 0U) {
-        pages = self->page_count;
-    } else {
-        /* Not reached the end yet: estimate the page count from how much text
-         * the pages laid out so far held (blank lines included), so the line
-         * moves by pages throughout and barely shifts once the count is known. */
-        uint32_t laid_out = self->page_count > 1U
-            ? self->page_starts[self->page_count - 1U] : self->built_end;
-        uint32_t laid_pages = self->page_count > 1U ? self->page_count - 1U : 1U;
-        uint32_t per_page = laid_out / laid_pages;
-        if (per_page == 0U) per_page = 1U;
-        pages = (self->total_bytes + per_page - 1U) / per_page;
-        /* There is at least one page after this one. */
-        if (pages < (uint32_t)self->current_page + 2U) pages = self->current_page + 2U;
-    }
+    pages = page_total(self);
     /* First page 0, last page 1000. */
     permille = pages > 1U ? (uint32_t)self->current_page * 1000U / (pages - 1U) : 0U;
     if (permille > 1000U) permille = 1000U;
@@ -757,6 +761,7 @@ static void calculate_layout(md_reader_t *self)
 /* Forgets the page layout but keeps the received text window. */
 static void reset_pagination(md_reader_t *self)
 {
+    self->scan_failed = 0U;
     self->page_starts[0] = 0U;
     self->page_count = 1U;
     self->doc_complete = 0U;
@@ -815,7 +820,10 @@ static void record_next_start(md_reader_t *self, uint16_t index, uint32_t end)
     self->page_starts[self->page_count++] = end;
 }
 
-static int build_page(md_reader_t *self, uint16_t index)
+/* Lays out page `index` from the window. With keep false it only measures
+ * where the page ends (recording the next page's start) and leaves the page
+ * on screen, its text and its line offsets untouched. */
+static int layout_page(md_reader_t *self, uint16_t index, bool keep)
 {
     uint32_t start;
     uint32_t cursor;
@@ -852,13 +860,19 @@ static int build_page(md_reader_t *self, uint16_t index)
             0, GM_PLUGIN_LVGL_TEXT_FLAG_NONE);
         if (step == 0U || cursor + step > self->window_length) break;
         if (output + step >= PAGE_BYTES) break;
-        self->line_offset[lines] = self->window_offset + cursor;
-        self->libc->memcpy(self->page_text + output, self->window + cursor, step);
+        if (keep) {
+            self->line_offset[lines] = self->window_offset + cursor;
+            self->libc->memcpy(self->page_text + output, self->window + cursor, step);
+        }
         output += step;
         cursor += step;
         ++lines;
     }
     if (lines == 0U) return BUILD_ERROR;
+    if (!keep) {
+        record_next_start(self, index, self->window_offset + cursor);
+        return BUILD_OK;
+    }
     /* A trailing newline would render as an empty extra line. */
     if (output > 0U && self->page_text[output - 1U] == '\n') --output;
     self->page_text[output] = '\0';
@@ -867,6 +881,11 @@ static int build_page(md_reader_t *self, uint16_t index)
     self->built_end = self->window_offset + cursor;
     record_next_start(self, index, self->built_end);
     return BUILD_OK;
+}
+
+static int build_page(md_reader_t *self, uint16_t index)
+{
+    return layout_page(self, index, true);
 }
 
 static void apply_selection(md_reader_t *self);
@@ -1134,6 +1153,33 @@ static void continue_seek(md_reader_t *self)
     }
     /* Yield to the display task; the loop resumes the seek next frame. */
     self->pending = PENDING_SEEK;
+}
+
+/* While idle, lays out the rest of a shown note (measuring only) so the page
+ * count becomes exact; a page turn meanwhile just fetches its own window. */
+static void scan_ahead(md_reader_t *self)
+{
+    if (self->displayed == 0U || self->doc_complete != 0U || self->scan_failed != 0U ||
+        self->session == 0U || self->total_bytes > SCAN_LIMIT_BYTES)
+        return;
+    for (uint16_t step = 0U; step < SCAN_PAGES_PER_LOOP && self->doc_complete == 0U; ++step) {
+        uint16_t index = (uint16_t)(self->page_count - 1U);
+        int result = layout_page(self, index, false);
+        if (result == BUILD_NEED_WINDOW) {
+            request_window(self, self->page_starts[index]);
+            return;
+        }
+        if (result != BUILD_OK) {
+            self->scan_failed = 1U;
+            return;
+        }
+    }
+    if (self->doc_complete != 0U) {
+        diag(self, "laid out all %u pages", (unsigned int)self->page_count);
+        update_footer(self);
+        update_doc_line(self);
+        send_page(self);
+    }
 }
 
 static void seek(md_reader_t *self, uint32_t offset, uint16_t select_id)
@@ -1797,6 +1843,8 @@ static bool handle_window(md_reader_t *self, const uint8_t *data, uint32_t lengt
         cursor += WINDOW_LINK_BYTES;
     }
     self->window_link_count = link_count;
+    /* A cached layout's links came from the old window: lay out again. */
+    self->built_page = NO_PAGE;
     self->libc->memcpy(self->window, cursor, text_length);
     self->window[text_length] = '\0';
     self->window_offset = offset;
@@ -2343,6 +2391,8 @@ static void on_loop(void *opaque, uint32_t elapsed_ms)
         }
     } else if (self->pending == PENDING_SEEK) {
         continue_seek(self);
+    } else {
+        scan_ahead(self);
     }
     self->open_guard_ms = self->open_guard_ms > elapsed_ms
         ? self->open_guard_ms - elapsed_ms : 0U;
