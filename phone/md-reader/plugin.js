@@ -9,7 +9,7 @@ import { browseRoot, compareNames, dirname, listFolder, noteTitle } from './vaul
 
 const SETTINGS_KEY = 'md-reader.settings.v1';
 // Version 3 replaced repeatMs with continuous + pauseMs.
-const SETTINGS_VERSION = 4;
+const SETTINGS_VERSION = 5;
 const STATE_KEY = 'md-reader.state.v1';
 const STATE_SAVE_DELAY_MS = 800;
 const FOLDER_KEY = 'md-reader.folder.v1';
@@ -565,9 +565,9 @@ async function initialize() {
 
   const savedSettings = { ...((await gm.storage.get(SETTINGS_KEY).catch(() => null))?.value ?? {}) };
   delete savedSettings.repeatMs;
-  // Release 25 fixed the glasses' left/right sign; an older "Swap left/right"
-  // was the workaround and would now swap it back the wrong way.
-  if ((savedSettings.settingsVersion ?? 0) < 4) delete savedSettings.invertYaw;
+  // Releases 25 and 27 changed the glasses' default left/right sign to match
+  // what "Swap left/right" gave; a saved swap from before would now undo it.
+  if ((savedSettings.settingsVersion ?? 0) < 5) delete savedSettings.invertYaw;
   const settings = { ...defaultSettings, ...savedSettings };
   showSettings(settings);
   await controller.applySettings(settings);

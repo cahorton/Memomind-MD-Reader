@@ -24,7 +24,7 @@ Tap to pause head controls; tap again to resume. To recenter, tap, wait, then ta
 `, `
 ## Display and links
 Shaking "no" turns the display off. Nod or press a button to turn it on, then look ahead while it recenters.
-Turn your head right or left to select a link. Nod once to open it, long-press to come back.
+Gentle head turns right or left move between links. Nod once to open it, long-press to come back.
 The fat bar all the way to the right shows your position in the document.
 `, `
 ## Practice

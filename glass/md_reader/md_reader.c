@@ -31,7 +31,7 @@
 #define EVENT_AUTOSCROLL 6U
 #define EVENT_DIAG 7U
 
-#define GLASSES_VERSION 26U
+#define GLASSES_VERSION 27U
 #define DIAG_BYTES 120U
 
 #define OPEN_HEADER_BYTES 21U
@@ -1529,8 +1529,9 @@ static const char *turn_name(int8_t direction)
 static void update_yaw(md_reader_t *self, const gm_plugin_imu_sample_t *sample,
                        uint32_t dt)
 {
-    /* Positive is a turn to the right (checked on hardware in release 24). */
-    int32_t horizontal = (int32_t)sample->gyro_raw[1] - sample->gyro_raw[0];
+    /* Positive is a turn to the right: the user's glasses with Swap
+     * left/right on in release 26, made the default in release 27. */
+    int32_t horizontal = (int32_t)sample->gyro_raw[0] - sample->gyro_raw[1];
     int32_t vertical = sample->gyro_raw[2];
     int32_t threshold = (int32_t)self->turn_threshold;
     int32_t abs_horizontal;
@@ -1649,8 +1650,9 @@ static void update_head_gestures(md_reader_t *self,
                                  const gm_plugin_imu_sample_t *sample,
                                  uint32_t dt)
 {
-    /* Positive is a turn to the right (checked on hardware in release 24). */
-    int32_t horizontal = (int32_t)sample->gyro_raw[1] - sample->gyro_raw[0];
+    /* Positive is a turn to the right: the user's glasses with Swap
+     * left/right on in release 26, made the default in release 27. */
+    int32_t horizontal = (int32_t)sample->gyro_raw[0] - sample->gyro_raw[1];
     int32_t vertical = sample->gyro_raw[2];
     int32_t threshold = (int32_t)self->turn_threshold;
     int32_t abs_horizontal = horizontal < 0 ? -horizontal : horizontal;

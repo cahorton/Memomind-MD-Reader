@@ -243,11 +243,11 @@ shows `vRELEASE`, or a warning when the glasses report a different number
   works. Swing counts and gaps are `SHAKE_SWINGS` / `NOD_SWINGS` /
   `SWING_GAP_MS` in `md_reader.c`.
 
-- IMU axis signs: pitch rises when you look up, and `gyro_y - gyro_x` is
-  positive when you turn right. The left/right sign was checked on real
-  glasses in release 24 (the SDK example's sign was backwards); release 25
-  clears a saved **Swap left/right** once, since it was the workaround. If
-  either is reversed on your glasses, use **Swap up/down** / **Swap left/right**.
+- IMU axis signs: pitch rises when you look up, and `gyro_x - gyro_y` is
+  positive when you turn right. That is what **Swap left/right** gave on the
+  author's glasses in release 26; release 27 makes it the default and clears a
+  saved swap once. If either direction is reversed on your glasses, use
+  **Swap up/down** / **Swap left/right**.
 - Default thresholds are guesses until tried on a real head.
 - Gray levels (`0xDB` dim text, `0x92` guide) assume the 8-bit LVGL color maps
   to brightness. Check them on the display.
