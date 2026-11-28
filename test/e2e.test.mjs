@@ -1012,29 +1012,29 @@ test('the tutorial: page to the end of Start here, pick between its two links, o
   try {
     await controller.open(TUTORIAL_START);
     let view = await state();
-    assert.equal(view.title, '1 Start here');
+    assert.equal(view.title, 'Tutorial Doc 1');
     for (let guard = 0; guard < 20 && !view.complete || view.pageIndex + 1 < view.pageCount; guard += 1) {
       await run(`BTN ${BUTTON.down} ${ACTION.trigger}`);
       view = await state();
     }
     assert.equal(view.links, 2);
     await run(`BTN ${BUTTON.right} ${ACTION.trigger}`);
-    assert.equal((await state()).selectedText, 'Links and going back');
+    assert.equal((await state()).selectedText, 'Tutorial Doc 2: Links and going back');
     await run(`BTN ${BUTTON.right} ${ACTION.trigger}`);
-    assert.equal((await state()).selectedText, 'Continuous scrolling');
+    assert.equal((await state()).selectedText, 'Tutorial Doc 3: Continuous scrolling');
     await run(`BTN ${BUTTON.left} ${ACTION.trigger}`);
     await run('IMU 0 0 0 -200');
     await run('TICK 120');
     await run('IMU 0 0 0 200');
     await run('TICK 120');
     view = await state();
-    assert.equal(view.title, '2 Links and going back');
+    assert.equal(view.title, 'Tutorial Doc 2');
     assert.equal(view.links, 3);
     await run(`BTN ${BUTTON.primary} ${ACTION.long}`);
     await run(`BTN ${BUTTON.primary} ${ACTION.release}`);
     view = await state();
-    assert.equal(view.title, '1 Start here');
-    assert.equal(view.selectedText, 'Links and going back');
+    assert.equal(view.title, 'Tutorial Doc 1');
+    assert.equal(view.selectedText, 'Tutorial Doc 2: Links and going back');
   } finally {
     sim.close();
   }

@@ -6,7 +6,9 @@
 // every link resolves within this folder.
 
 export const TUTORIAL_FOLDER = 'MD Reader Tutorial';
-export const TUTORIAL_START = `${TUTORIAL_FOLDER}/1 Start here.md`;
+// The notes are "Tutorial Doc 1", "Tutorial Doc 2", ... (also their titles).
+const docPath = (number) => `${TUTORIAL_FOLDER}/Tutorial Doc ${number}.md`;
+export const TUTORIAL_START = docPath(1);
 
 const BREAK = '\n<!-- pagebreak -->\n';
 const pages = (...parts) => `${parts.map((part) => part.trim()).join(`\n${BREAK}\n`)}\n`;
@@ -26,20 +28,20 @@ Turn your head right or left to select a link. Nod once to open it, long-press t
 `, `
 ## Practice
 Select one of these and nod to open it. Long-press to come back. (With no links, a long press counts down to exit: let go to cancel.)
-- [[2 Links and going back|Links and going back]]
-- [[3 Continuous scrolling|Continuous scrolling]]
+- [[Tutorial Doc 2|Tutorial Doc 2: Links and going back]]
+- [[Tutorial Doc 3|Tutorial Doc 3: Continuous scrolling]]
 `);
 
 const linksAndBack = pages(`
 # Links and going back
 Select one, nod to open it, long-press to come back:
-- [[1 Start here|Start here]]
-- [[1 Start here#Display and links|Display and links]]
-- [[3 Continuous scrolling|Continuous scrolling]]
+- [[Tutorial Doc 1|Tutorial Doc 1: Start here]]
+- [[Tutorial Doc 1#Display and links|Display and links]]
+- [[Tutorial Doc 3|Tutorial Doc 3: Continuous scrolling]]
 `, `
 ## Good to know
 There is a 2-second cool-down after a link opens. On the phone, you can tap a word in the note text to jump there.
-Long-press to go back, or open [[3 Continuous scrolling|Continuous scrolling]].
+Long-press to go back, or open [[Tutorial Doc 3|Tutorial Doc 3: Continuous scrolling]].
 `);
 
 const continuous = pages(`
@@ -54,11 +56,11 @@ Keep looking down, and pages keep scrolling. Look up to scroll back. This page a
 `, `
 ## Finished
 On the phone, **Hold glasses brightness** stops the display dimming; turn it off for automatic. **Hide tutorial** under the vault list hides these notes; **Imported files** brings them back.
-Back to [[1 Start here|Start here]].
+Back to [[Tutorial Doc 1|Tutorial Doc 1: Start here]].
 `);
 
 export const TUTORIAL_NOTES = Object.freeze({
-  [TUTORIAL_START]: startHere,
-  [`${TUTORIAL_FOLDER}/2 Links and going back.md`]: linksAndBack,
-  [`${TUTORIAL_FOLDER}/3 Continuous scrolling.md`]: continuous,
+  [docPath(1)]: startHere,
+  [docPath(2)]: linksAndBack,
+  [docPath(3)]: continuous,
 });
