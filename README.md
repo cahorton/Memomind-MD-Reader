@@ -74,17 +74,16 @@ Head tracking details (all adjustable in the phone plugin's **Head control** pan
   brightness from dimming the display while MD Reader runs. **Brightness**
   `keep current` holds whatever level the glasses had; 1–10 sets a fixed level.
   The glasses release the hold when MD Reader stops.
-- **Turn needed for links** (default 120, raw gyro units): a flick must exceed
-  this for two samples in a row. Looking right moves to the next link (down),
-  looking left to the previous one (up). One head movement moves at most one
-  link, however long it stays fast, and steps are at least 0.5 s apart. The
-  swing back toward center never steps: it is the other way, at least a
-  quarter of the turn's peak speed (so the small bounce at the end of a turn
-  does not count). After it and 0.1 s of stillness, the next turn counts. With
-  no fast swing back, turns rearm 0.7 s after the step, and a swing the other
-  way within the next 2.5 s is still taken as the return. To go back a link, flick left from
-  center. The Glasses log shows each step and a summary of the turn (peak
-  speed, how long it was fast, the swing back).
+- **Turn needed for links** (default 120, raw gyro units): a turn counts when
+  two samples in a row pass this, or one sample passes twice it. Looking right
+  moves to the next link (down), looking left to the previous one (up). One
+  head movement moves at most one link, and steps are at least 0.5 s apart.
+  After a step the glasses add up the gyro rate to follow the head's angle,
+  so even a slow drift back to center (too slow to pass the threshold) counts
+  as being back; a fast swing the other way before that is the return and
+  never steps. After 2.5 s turned, the head counts as centered anyway. To go
+  back a link, come back to center, then flick left. The Glasses log shows
+  each step (with the raw gyro axes), each return and each ignored turn.
 - Link turns are ignored while a tilt is active, so looking up and to the side
   never does both.
 - An optional **tilt guide** in the right margin shows where your head is
@@ -94,6 +93,8 @@ Head tracking details (all adjustable in the phone plugin's **Head control** pan
   when the whole circle has crossed one, so a smaller **Tilt to
   page** angle draws them closer together. The marker brightens when the head
   is past a threshold.
+- Nods only count when the movement is mostly up/down and at least 0.4 s
+  after a left/right turn, so a turn never opens a link by itself.
 - **Shake head 3× to turn the display off, nod 3× to turn it on** (default
   on). MD Reader reads the gyro itself: five alternating left/right swings,
   each within 0.4 s of the last (a real shake is fast; link flicks pause in
