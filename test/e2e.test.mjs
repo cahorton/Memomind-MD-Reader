@@ -549,8 +549,9 @@ test('tilt guide ticks: wider than the box, crossed by the whole box exactly at 
   try {
     await controller.open('Long.md');
     let view = await state();
-    assert.ok(view.tickWidth > view.markerWidth, `ticks ${view.tickWidth} px, box ${view.markerWidth} px`);
-    assert.equal(view.tickWidth, 13);
+    // A 12 px head circle; ticks 2 px wider on each side.
+    assert.equal(view.markerWidth, 12);
+    assert.equal(view.tickWidth, view.markerWidth + 4);
     const reach12 = view.ticks[1] - view.ticks[0];
     await controller.applySettings({ pitchThreshold: 6 });
     view = await state();
@@ -1179,33 +1180,46 @@ test('the page count is exact soon after opening: the rest is laid out in the ba
   }
 });
 
-test('a link turn advances one link even with two bursts of speed; the next waits for the return', async () => {
+test('link turns: at most one step per half second; the swing back never steps', async () => {
   const { sim, controller, run, state, diagnostics } = await harness();
   try {
     await controller.open('Short.md');
-    // Turn right in two bursts with a short stop between: one link, not two.
+    // A look right with two bursts of speed 0.3 s apart: one link.
     await run('IMU 0 200 0 0');
     await run('TICK 100');
     await run('IMU 0 0 0 0');
-    await run('TICK 400');
+    await run('TICK 200');
     await run('IMU 0 200 0 0');
     await run('TICK 100');
     assert.equal((await state()).selectedText, 'the other note');
-    assert.ok(diagnostics.some((line) => line.startsWith('ignored a second right turn')), diagnostics.join('\n'));
-    // Back to centre (the return swing), then the next look right advances.
+    assert.ok(diagnostics.some((line) => line.startsWith('ignored a right turn within 0.5 s')), diagnostics.join('\n'));
+    // Coming back to centre does not step back.
     await run('IMU 0 -150 0 0');
     await run('TICK 100');
     await run('IMU 0 0 0 0');
     await run('TICK 300');
+    assert.equal((await state()).selectedText, 'the other note');
+    // The next look right steps once.
     await run('IMU 0 200 0 0');
     await run('TICK 100');
+    await run('IMU 0 -150 0 0');
+    await run('TICK 100');
+    await run('IMU 0 0 0 0');
+    await run('TICK 400');
     assert.equal((await state()).selectedText, 'Long > Section 33');
+    // One long turn right: a step at the start, then one more each half
+    // second it keeps going (Short has 3 links, so it wraps to the first).
+    await run('IMU 0 200 0 0');
+    await run('TICK 400');
+    assert.equal((await state()).selectedText, 'Nowhere');
+    await run('TICK 300');
+    assert.equal((await state()).selectedText, 'the other note');
     // Holding the head turned (no return) rearms after 1.5 s.
     await run('IMU 0 0 0 0');
     await run('TICK 1700');
     await run('IMU 0 200 0 0');
     await run('TICK 100');
-    assert.equal((await state()).selectedText, 'Nowhere');
+    assert.equal((await state()).selectedText, 'Long > Section 33');
   } finally {
     sim.close();
   }

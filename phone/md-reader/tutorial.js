@@ -19,13 +19,13 @@ const pages = (...parts) => `${parts.map((part) => part.trim()).join(`\n${BREAK}
 // Nine pages in all: 3 + 2 + 4.
 const startHere = pages(`
 # Start here
-The square on the right is your head. To scroll down, look "below" the lower line. To scroll up, look "above" the upper line. By default, you have to reset (look level) between each page scroll.
+The face on the right is your head. To scroll down, look "below" the lower line. To scroll up, look "above" the upper line. By default, you have to reset (look level) between each page scroll.
 Tap to pause head controls; tap again to resume. To recenter, tap, wait, then tap again.
-The fat bar all the way to the right shows your position in the document.
 `, `
 ## Display and links
 Shaking "no" turns the display off. Nod or press a button to turn it on, then look ahead while it recenters.
 Turn your head right or left to select a link. Nod once to open it, long-press to come back.
+The fat bar all the way to the right shows your position in the document.
 `, `
 ## Practice
 Select one of these and nod to open it. Long-press to come back. (With no links, a long press counts down to exit: let go to cancel.)

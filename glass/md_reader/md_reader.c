@@ -31,7 +31,7 @@
 #define EVENT_AUTOSCROLL 6U
 #define EVENT_DIAG 7U
 
-#define GLASSES_VERSION 22U
+#define GLASSES_VERSION 23U
 #define DIAG_BYTES 120U
 
 #define OPEN_HEADER_BYTES 21U
@@ -131,12 +131,13 @@
 #define HOLD_RECENTER_MS 2500U
 #define RETURN_WINDOW_MS 6000U
 #define YAW_CONFIRM_SAMPLES 2U
-/* After a link turn, the next one waits for the head's return swing (the
- * opposite direction, at half the turn threshold) and a short stillness,
- * like the SDK's Web Bridge. A natural "look right" can have two bursts of
- * speed; without this the second counted as a second link. Holding the head
- * turned rearms after YAW_RETURN_TIMEOUT_MS. */
-#define YAW_MIN_LOCK_MS 350U
+/* Link turns: at most one link step per YAW_STEP_INTERVAL_MS. A natural
+ * "look right" can have two bursts of speed; the second is ignored. Turning
+ * on the same way past the interval steps again. The swing back toward
+ * centre after a turn (opposite direction, half the threshold) never counts
+ * as a step; after it and a short stillness, any turn is accepted again.
+ * Holding the head turned rearms after YAW_RETURN_TIMEOUT_MS. */
+#define YAW_STEP_INTERVAL_MS 500U
 #define YAW_QUIET_MS 150U
 #define YAW_RETURN_TIMEOUT_MS 1500U
 
@@ -152,13 +153,14 @@
 #define ARROW_HALF_WIDTH 32
 #define ARROW_HEIGHT 5
 #define ARROW_BRIGHT_MS 2000U
-#define GUIDE_WIDTH 14
+#define GUIDE_WIDTH 18
 /* The tilt guide's track spans +/- this many degrees from neutral. */
 #define GUIDE_RANGE_DEG 40
-#define GUIDE_MARKER_HALF 4
+/* The head marker: a 12 px circle with two eyes. */
+#define GUIDE_MARKER_HALF 6
 /* The document-position line sits this far right of the tilt-guide track. */
-#define DOC_LINE_OFFSET 11
-/* A fixed ring on the position line at mid-screen: "you are here". */
+#define DOC_LINE_OFFSET 14
+/* A fixed square on the position line at mid-screen: "you are here". */
 #define DOC_DOT_SIZE 10
 #define RADIUS_CIRCLE 0x7FFF
 
@@ -198,6 +200,7 @@ typedef struct {
     gm_plugin_lvgl_obj_t *guide_track;
     gm_plugin_lvgl_obj_t *guide_tick[2];
     gm_plugin_lvgl_obj_t *guide_marker;
+    gm_plugin_lvgl_obj_t *guide_eye[2];
     gm_plugin_lvgl_obj_t *scroll_arrow;
     gm_plugin_lvgl_obj_t *doc_line;
     gm_plugin_lvgl_obj_t *doc_dot;
@@ -650,9 +653,10 @@ static void layout_guide_ticks(md_reader_t *self)
     for (uint8_t tick = 0U; tick < 2U; ++tick) {
         int16_t y = (int16_t)(tick == 0U ? middle - reach + GUIDE_MARKER_HALF
                                          : middle + reach - GUIDE_MARKER_HALF - 1);
-        self->tick_points[tick][0].x = (int16_t)(x - 6);
+        /* 2 px wider than the head marker on each side. */
+        self->tick_points[tick][0].x = (int16_t)(x - GUIDE_MARKER_HALF - 2);
         self->tick_points[tick][0].y = y;
-        self->tick_points[tick][1].x = (int16_t)(x + 6);
+        self->tick_points[tick][1].x = (int16_t)(x + GUIDE_MARKER_HALF + 1);
         self->tick_points[tick][1].y = y;
         self->ui->line_set_points(self->guide_tick[tick], self->tick_points[tick], 2U);
     }
@@ -1379,11 +1383,11 @@ static void update_guide(md_reader_t *self, int32_t delta_fp)
     int16_t y;
     if (offset < -half) offset = -half;
     if (offset > half) offset = half;
-    y = (int16_t)(self->viewport_y + half - offset - 4);
+    y = (int16_t)(self->viewport_y + half - offset - GUIDE_MARKER_HALF);
     if (y != self->guide_y) {
         self->guide_y = y;
         self->ui->obj_set_pos(self->guide_marker,
-            (int16_t)(self->display_width - SIDE_MARGIN - GUIDE_WIDTH / 2 - 4), y);
+            (int16_t)(self->display_width - SIDE_MARGIN - GUIDE_WIDTH / 2 - GUIDE_MARKER_HALF), y);
     }
     if (self->guide_zone != self->tilt_zone) {
         self->guide_zone = self->tilt_zone;
@@ -1517,21 +1521,32 @@ static void update_yaw(md_reader_t *self, const gm_plugin_imu_sample_t *sample,
         if (abs_horizontal >= (int32_t)self->turn_threshold / 2 &&
             moving == -self->yaw_direction)
             self->yaw_returned = 1U;
-        if (abs_horizontal >= (int32_t)self->turn_threshold &&
-            moving == self->yaw_direction && self->yaw_returned == 0U &&
-            self->yaw_lock_elapsed >= YAW_MIN_LOCK_MS &&
-            self->yaw_ignored_logged == 0U) {
-            self->yaw_ignored_logged = 1U;
-            diag(self, "ignored a second %s turn before the return (rate %ld)",
-                 moving > 0 ? "right" : "left", (long)horizontal);
-        }
         if (abs_horizontal < (int32_t)self->turn_threshold / 3)
             self->yaw_quiet_elapsed += dt;
         else
             self->yaw_quiet_elapsed = 0U;
-        if (self->yaw_quiet_elapsed >= YAW_QUIET_MS &&
-            ((self->yaw_returned != 0U && self->yaw_lock_elapsed >= YAW_MIN_LOCK_MS) ||
-             self->yaw_lock_elapsed >= YAW_RETURN_TIMEOUT_MS)) {
+        if (abs_horizontal >= (int32_t)self->turn_threshold &&
+            moving == self->yaw_direction && self->yaw_returned == 0U) {
+            if (self->yaw_lock_elapsed < YAW_STEP_INTERVAL_MS) {
+                if (self->yaw_ignored_logged == 0U) {
+                    self->yaw_ignored_logged = 1U;
+                    diag(self, "ignored a %s turn within 0.5 s (rate %ld)",
+                         moving > 0 ? "right" : "left", (long)horizontal);
+                }
+            } else {
+                /* Still turning the same way after the interval: one more. */
+                self->yaw_lock_elapsed = 0U;
+                self->yaw_quiet_elapsed = 0U;
+                self->yaw_ignored_logged = 0U;
+                diag(self, "link turn %s (rate %ld)", moving > 0 ? "right" : "left",
+                     (long)horizontal);
+                step_link(self, moving);
+            }
+            return;
+        }
+        if (self->yaw_lock_elapsed >= YAW_STEP_INTERVAL_MS &&
+            self->yaw_quiet_elapsed >= YAW_QUIET_MS &&
+            (self->yaw_returned != 0U || self->yaw_lock_elapsed >= YAW_RETURN_TIMEOUT_MS)) {
             self->yaw_locked = 0U;
             self->yaw_hits = 0U;
         }
@@ -2301,8 +2316,6 @@ static gm_plugin_result_t create_ui(md_reader_t *self)
     clear_style_box(self, self->doc_dot);
     self->ui->obj_clear_flag(self->doc_dot, GM_PLUGIN_LVGL_FLAG_SCROLLABLE);
     self->ui->obj_set_size(self->doc_dot, DOC_DOT_SIZE, DOC_DOT_SIZE);
-    self->ui->style_set(self->doc_dot, GM_PLUGIN_LVGL_STYLE_RADIUS, number(RADIUS_CIRCLE),
-                        GM_PLUGIN_LVGL_SELECTOR_MAIN);
     self->ui->style_set(self->doc_dot, GM_PLUGIN_LVGL_STYLE_BG_COLOR, color(COLOR_BLACK),
                         GM_PLUGIN_LVGL_SELECTOR_MAIN);
     self->ui->style_set(self->doc_dot, GM_PLUGIN_LVGL_STYLE_BG_OPA,
@@ -2316,11 +2329,27 @@ static gm_plugin_result_t create_ui(md_reader_t *self)
     self->ui->obj_add_flag(self->doc_dot, GM_PLUGIN_LVGL_FLAG_HIDDEN);
     clear_style_box(self, self->guide_marker);
     self->ui->obj_clear_flag(self->guide_marker, GM_PLUGIN_LVGL_FLAG_SCROLLABLE);
+    self->ui->style_set(self->guide_marker, GM_PLUGIN_LVGL_STYLE_RADIUS, number(RADIUS_CIRCLE),
+                        GM_PLUGIN_LVGL_SELECTOR_MAIN);
     self->ui->style_set(self->guide_marker, GM_PLUGIN_LVGL_STYLE_BG_OPA,
                         number(GM_PLUGIN_LVGL_OPA_COVER),
                         GM_PLUGIN_LVGL_SELECTOR_MAIN);
     self->ui->style_set(self->guide_marker, GM_PLUGIN_LVGL_STYLE_BG_COLOR,
                         color(COLOR_FAINT), GM_PLUGIN_LVGL_SELECTOR_MAIN);
+    /* Two eyes make the circle a head. */
+    for (uint8_t eye = 0U; eye < 2U; ++eye) {
+        gm_plugin_lvgl_obj_t *dot = self->ui->obj_create(self->guide_marker);
+        if (dot == 0) return GM_PLUGIN_ENOMEM;
+        clear_style_box(self, dot);
+        self->ui->obj_clear_flag(dot, GM_PLUGIN_LVGL_FLAG_SCROLLABLE);
+        self->ui->obj_set_size(dot, 2, 2);
+        self->ui->obj_set_pos(dot, eye == 0U ? 3 : 7, 4);
+        self->ui->style_set(dot, GM_PLUGIN_LVGL_STYLE_BG_COLOR, color(COLOR_BLACK),
+                            GM_PLUGIN_LVGL_SELECTOR_MAIN);
+        self->ui->style_set(dot, GM_PLUGIN_LVGL_STYLE_BG_OPA,
+                            number(GM_PLUGIN_LVGL_OPA_COVER), GM_PLUGIN_LVGL_SELECTOR_MAIN);
+        self->guide_eye[eye] = dot;
+    }
     self->ui->obj_add_flag(self->guide_marker, GM_PLUGIN_LVGL_FLAG_HIDDEN);
 
     self->ui->obj_set_size(self->exit_label, 180, 30);
