@@ -88,7 +88,7 @@ input[type="checkbox"] { accent-color: #4fd29f; width: 16px; height: 16px; }
 .log-panel summary { cursor: pointer; font-weight: 700; color: #c9dcd5; }
 .log-actions { display: flex; gap: 8px; margin-top: 8px; }
 .log-actions button { padding: 5px 10px; font-size: 12px; }
-.log-lines { max-height: 40vh; margin: 8px 0 0; padding: 8px; overflow: auto; border-radius: 8px; background: #050a09; color: #b9d3c9; font-size: 11px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.log-lines { display: block; box-sizing: border-box; width: 100%; height: 40vh; resize: vertical; border: 0; font-family: ui-monospace, Menlo, monospace; margin: 8px 0 0; padding: 8px; overflow: auto; border-radius: 8px; background: #050a09; color: #b9d3c9; font-size: 11px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .status { margin-top: 14px; color: #87a99d; font-size: 12px; min-height: 1.2em; }
 .status.error { color: #ffaaa6; }
 

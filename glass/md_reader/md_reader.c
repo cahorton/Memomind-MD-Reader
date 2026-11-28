@@ -31,7 +31,7 @@
 #define EVENT_AUTOSCROLL 6U
 #define EVENT_DIAG 7U
 
-#define GLASSES_VERSION 25U
+#define GLASSES_VERSION 26U
 #define DIAG_BYTES 120U
 
 #define OPEN_HEADER_BYTES 21U
@@ -131,18 +131,23 @@
 #define HOLD_RECENTER_MS 2500U
 #define RETURN_WINDOW_MS 6000U
 #define YAW_CONFIRM_SAMPLES 2U
-/* Link turns: one head movement moves at most one link, however long it
- * stays fast, and steps are at least YAW_STEP_INTERVAL_MS apart. After a
- * step, the swing back toward center (the other way, at least a quarter of
- * the turn's peak speed and half the threshold) never steps; a small bounce
- * at the end of a turn is too slow to count as that return. Turns rearm once
- * the head has been still for YAW_QUIET_MS after the return. With no return
- * by YAW_RETURN_TIMEOUT_MS they rearm anyway, and the next swing the other
- * way within YAW_OWED_RETURN_MS is still taken as the return. */
+/* Link turns. A turn is confirmed by two samples past the threshold, or one
+ * at twice it. It steps one link, and the rest of that movement (until the
+ * gyro is still for YAW_QUIET_MS) never steps again; steps are at least
+ * YAW_STEP_INTERVAL_MS apart. After a step the head is "out" that way: the
+ * gyro rate is integrated into an angle, so even a slow drift back to center
+ * (too slow to pass the threshold) is seen. Once the angle is back below
+ * YAW_BACK_PERCENT of its peak the head is centered again. A fast swing the
+ * other way while still out is that return and does not step. After
+ * YAW_OUT_MAX_MS out (a held turn, or gyro drift) the head counts as
+ * centered. */
 #define YAW_STEP_INTERVAL_MS 500U
 #define YAW_QUIET_MS 100U
-#define YAW_RETURN_TIMEOUT_MS 700U
-#define YAW_OWED_RETURN_MS 2500U
+#define YAW_OUT_MAX_MS 2500U
+#define YAW_BACK_PERCENT 40
+#define YAW_DEADBAND 8
+/* Nods are not counted during a left/right turn or this soon after one. */
+#define NOD_AFTER_TURN_MS 400U
 
 #define WINDOW_RETRY_MS 2500U
 #define NOTICE_DURATION_MS 1500U
@@ -329,18 +334,18 @@ typedef struct {
     uint32_t repeat_elapsed;
     int8_t guide_zone;
     int16_t guide_y;
-    uint8_t yaw_locked;
-    int8_t yaw_direction;
-    uint8_t yaw_returned;
+    uint8_t yaw_locked;        /* a movement is under way and was already used */
     int8_t yaw_candidate;
     uint8_t yaw_hits;
-    uint32_t yaw_lock_elapsed;
     uint32_t yaw_quiet_elapsed;
-    int32_t yaw_peak;          /* fastest rate of the stepping turn */
-    int32_t yaw_return_peak;   /* fastest rate the other way while locked */
-    uint32_t yaw_fast_ms;      /* time the stepping turn stayed past the threshold */
-    int8_t yaw_owed;           /* direction still owed a return swing, or 0 */
-    uint32_t yaw_owed_elapsed;
+    uint32_t yaw_since_step;
+    int8_t yaw_out;            /* direction the head is turned after a step, or 0 */
+    uint32_t yaw_out_elapsed;
+    int32_t yaw_angle;         /* integrated rate since the step, positive = further out */
+    int32_t yaw_angle_peak;
+    int32_t yaw_peak;          /* fastest rate of the current movement */
+    int32_t yaw_bias16;        /* gyro bias while still, times 16 */
+    uint32_t turn_quiet_ms;    /* time since the last sample past the turn threshold */
 
     /* Layout. */
     uint16_t display_width;
@@ -1339,7 +1344,9 @@ static void reset_head_state(md_reader_t *self)
     self->yaw_locked = 0U;
     self->yaw_hits = 0U;
     self->yaw_candidate = 0;
-    self->yaw_owed = 0;
+    self->yaw_out = 0;
+    self->yaw_since_step = YAW_STEP_INTERVAL_MS;
+    self->turn_quiet_ms = NOD_AFTER_TURN_MS;
     self->imu_elapsed = 0U;
 }
 
@@ -1514,89 +1521,98 @@ static void update_pitch(md_reader_t *self, int16_t pitch, uint32_t dt)
     turn_page(self, self->tilt_zone);
 }
 
+static const char *turn_name(int8_t direction)
+{
+    return direction > 0 ? "right" : "left";
+}
+
 static void update_yaw(md_reader_t *self, const gm_plugin_imu_sample_t *sample,
                        uint32_t dt)
 {
     /* Positive is a turn to the right (checked on hardware in release 24). */
     int32_t horizontal = (int32_t)sample->gyro_raw[1] - sample->gyro_raw[0];
     int32_t vertical = sample->gyro_raw[2];
+    int32_t threshold = (int32_t)self->turn_threshold;
     int32_t abs_horizontal;
     int32_t abs_vertical = vertical < 0 ? -vertical : vertical;
+    int32_t corrected;
+    int8_t direction;
     if ((self->flags & FLAG_INVERT_YAW) != 0U) horizontal = -horizontal;
     abs_horizontal = horizontal < 0 ? -horizontal : horizontal;
-    if (self->yaw_locked != 0U) {
-        int8_t moving = horizontal < 0 ? -1 : 1;
-        int32_t return_needed = self->yaw_peak / 4;
-        if (return_needed < (int32_t)self->turn_threshold / 2)
-            return_needed = (int32_t)self->turn_threshold / 2;
-        self->yaw_lock_elapsed += dt;
-        if (moving == self->yaw_direction) {
-            /* Still the same movement: never another step. */
-            if (self->yaw_returned == 0U && abs_horizontal > self->yaw_peak)
-                self->yaw_peak = abs_horizontal;
-            if (self->yaw_returned == 0U && abs_horizontal >= (int32_t)self->turn_threshold)
-                self->yaw_fast_ms += dt;
-        } else {
-            if (abs_horizontal > self->yaw_return_peak) self->yaw_return_peak = abs_horizontal;
-            if (abs_horizontal >= return_needed) self->yaw_returned = 1U;
+    direction = horizontal < 0 ? -1 : 1;
+    if (self->yaw_since_step < 60000U) self->yaw_since_step += dt;
+
+    /* Learn the gyro's resting bias while the head is still and centered. */
+    if (self->yaw_out == 0 && self->yaw_locked == 0U && abs_horizontal < threshold / 4)
+        self->yaw_bias16 += horizontal - self->yaw_bias16 / 16;
+    corrected = horizontal - self->yaw_bias16 / 16;
+
+    if (abs_horizontal < threshold / 3)
+        self->yaw_quiet_elapsed += dt;
+    else
+        self->yaw_quiet_elapsed = 0U;
+
+    if (self->yaw_out != 0) {
+        self->yaw_out_elapsed += dt;
+        if (corrected > YAW_DEADBAND || corrected < -YAW_DEADBAND) {
+            int32_t delta = corrected * (int32_t)dt;
+            self->yaw_angle += self->yaw_out > 0 ? delta : -delta;
         }
-        if (abs_horizontal < (int32_t)self->turn_threshold / 3)
-            self->yaw_quiet_elapsed += dt;
-        else
-            self->yaw_quiet_elapsed = 0U;
-        if (self->yaw_lock_elapsed >= YAW_STEP_INTERVAL_MS &&
-            self->yaw_quiet_elapsed >= YAW_QUIET_MS &&
-            (self->yaw_returned != 0U || self->yaw_lock_elapsed >= YAW_RETURN_TIMEOUT_MS)) {
-            diag(self, "  turn peak %ld, fast %lu ms; back %ld (%s); rearmed at %lu ms",
-                 (long)self->yaw_peak, (unsigned long)self->yaw_fast_ms,
-                 (long)self->yaw_return_peak,
-                 self->yaw_returned != 0U ? "return" : "no return",
-                 (unsigned long)self->yaw_lock_elapsed);
-            self->yaw_owed = self->yaw_returned != 0U ? 0 : self->yaw_direction;
-            self->yaw_owed_elapsed = 0U;
+        if (self->yaw_angle > self->yaw_angle_peak) self->yaw_angle_peak = self->yaw_angle;
+        if (self->yaw_angle_peak > 0 &&
+            self->yaw_angle <= self->yaw_angle_peak / 100 * YAW_BACK_PERCENT) {
+            diag(self, "  back to center after %lu ms", (unsigned long)self->yaw_out_elapsed);
+            self->yaw_out = 0;
+            /* A fast swing that brought it back is the return: use it up. */
+            if (self->yaw_locked == 0U && abs_horizontal >= threshold / 2) {
+                self->yaw_locked = 1U;
+                self->yaw_peak = abs_horizontal;
+            }
+        } else if (self->yaw_out_elapsed >= YAW_OUT_MAX_MS) {
+            diag(self, "  counted as centered after %lu ms", (unsigned long)self->yaw_out_elapsed);
+            self->yaw_out = 0;
+        }
+    }
+
+    if (self->yaw_locked != 0U) {
+        if (abs_horizontal > self->yaw_peak) self->yaw_peak = abs_horizontal;
+        if (self->yaw_quiet_elapsed >= YAW_QUIET_MS) {
             self->yaw_locked = 0U;
             self->yaw_hits = 0U;
         }
         return;
     }
-    if (self->yaw_owed != 0) {
-        self->yaw_owed_elapsed += dt;
-        if (self->yaw_owed_elapsed >= YAW_OWED_RETURN_MS) self->yaw_owed = 0;
+    if (abs_horizontal < threshold || abs_horizontal <= abs_vertical) {
+        self->yaw_hits = 0U;
+        return;
     }
-    if (abs_horizontal >= (int32_t)self->turn_threshold &&
-        abs_horizontal > abs_vertical) {
-        int8_t direction = horizontal < 0 ? -1 : 1;
-        if (direction != self->yaw_candidate) {
-            self->yaw_candidate = direction;
-            self->yaw_hits = 0U;
-        }
-        if (++self->yaw_hits < YAW_CONFIRM_SAMPLES) return;
-        self->yaw_locked = 1U;
-        self->yaw_direction = direction;
-        self->yaw_returned = 0U;
-        self->yaw_lock_elapsed = 0U;
-        self->yaw_quiet_elapsed = 0U;
-        self->yaw_peak = abs_horizontal;
-        self->yaw_return_peak = 0;
-        self->yaw_fast_ms = 0U;
-        if (self->yaw_owed == -direction) {
-            /* The late return from a turn held past the timeout. */
-            self->yaw_owed = 0;
-            self->yaw_returned = 1U;
-            self->yaw_direction = (int8_t)-direction;
-            self->yaw_peak = 0;
-            self->yaw_return_peak = abs_horizontal;
-            diag(self, "link turn %s taken as the return (rate %ld)",
-                 direction > 0 ? "right" : "left", (long)horizontal);
-            return;
-        }
-        self->yaw_owed = 0;
-        diag(self, "link turn %s (rate %ld)", direction > 0 ? "right" : "left",
-             (long)horizontal);
-        step_link(self, direction);
-    } else {
+    if (direction != self->yaw_candidate) {
+        self->yaw_candidate = direction;
         self->yaw_hits = 0U;
     }
+    if (++self->yaw_hits < YAW_CONFIRM_SAMPLES && abs_horizontal < threshold * 2) return;
+
+    self->yaw_locked = 1U;
+    self->yaw_peak = abs_horizontal;
+    if (self->yaw_out == -direction) {
+        self->yaw_out = 0;
+        diag(self, "turn %s is the return (rate %ld)", turn_name(direction), (long)horizontal);
+        return;
+    }
+    if (self->yaw_since_step < YAW_STEP_INTERVAL_MS) {
+        diag(self, "turn %s ignored: %lu ms after the last step", turn_name(direction),
+             (unsigned long)self->yaw_since_step);
+        return;
+    }
+    self->yaw_since_step = 0U;
+    self->yaw_out = direction;
+    self->yaw_out_elapsed = 0U;
+    self->yaw_angle = abs_horizontal * (int32_t)dt * (int32_t)self->yaw_hits;
+    self->yaw_angle_peak = self->yaw_angle;
+    diag(self, "link turn %s (rate %ld; x %d y %d z %d)", turn_name(direction),
+         (long)horizontal, (int)sample->gyro_raw[0], (int)sample->gyro_raw[1],
+         (int)sample->gyro_raw[2]);
+    step_link(self, direction);
 }
 
 static void set_screen(md_reader_t *self, bool on);
@@ -1637,8 +1653,19 @@ static void update_head_gestures(md_reader_t *self,
     int32_t horizontal = (int32_t)sample->gyro_raw[1] - sample->gyro_raw[0];
     int32_t vertical = sample->gyro_raw[2];
     int32_t threshold = (int32_t)self->turn_threshold;
+    int32_t abs_horizontal = horizontal < 0 ? -horizontal : horizontal;
+    int32_t abs_vertical = vertical < 0 ? -vertical : vertical;
+    int32_t nod_rate;
     bool sleep = (self->flags & FLAG_GESTURE_SLEEP) != 0U;
     char text[24];
+    if (abs_horizontal >= threshold) {
+        self->turn_quiet_ms = 0U;
+        /* A turn is under way: up/down swings so far were part of it. */
+        self->nod_swings = 0U;
+        self->nod_sign = 0;
+    } else if (self->turn_quiet_ms < 60000U) {
+        self->turn_quiet_ms += dt;
+    }
     if (sleep && self->screen_off == 0U &&
         count_swing(&self->shake_sign, &self->shake_swings, &self->shake_gap, SHAKE_GAP_MS,
                     horizontal, threshold, dt)) {
@@ -1678,9 +1705,12 @@ static void update_head_gestures(md_reader_t *self,
                  (long)self->nod_peak, (long)threshold);
         self->nod_peak = 0;
     }
+    /* Only mostly up/down movement, away from a left/right turn, is a nod. */
+    nod_rate = abs_vertical > abs_horizontal && self->turn_quiet_ms >= NOD_AFTER_TURN_MS
+        ? vertical : 0;
     if (!count_swing(&self->nod_sign, &self->nod_swings, &self->nod_gap,
                      self->screen_off != 0U ? SWING_GAP_MS : OPEN_NOD_GAP_MS,
-                     vertical, threshold, dt))
+                     nod_rate, threshold, dt))
         return;
     diag(self, "nod swing %u (rate %ld)", (unsigned int)self->nod_swings, (long)vertical);
     if (self->screen_off != 0U) {
@@ -1891,6 +1921,7 @@ static bool handle_open(md_reader_t *self, const uint8_t *data, uint32_t length)
     self->notice_elapsed = 0U;
     leave_zone(self, false);
     self->open_guard_ms = OPEN_GUARD_MS;
+    self->yaw_out = 0; /* a new note: no return owed from the last one */
     set_exit(self, false);
     seek(self, target < total ? target : 0U, read_u16(data + 18));
     return true;

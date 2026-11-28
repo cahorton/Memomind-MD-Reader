@@ -1182,77 +1182,70 @@ test('the page count is exact soon after opening: the rest is laid out in the ba
 
 test('link turns: one movement moves one link; the swing back never steps', async () => {
   const { sim, controller, run, state, diagnostics } = await harness();
-  const flick = async (rate, back) => {
-    await run(`IMU 0 0 ${rate} 0`);
-    await run('TICK 100');
-    await run(`IMU 0 0 ${back} 0`);
-    await run('TICK 100');
-    await run('IMU 0 0 0 0');
-    await run('TICK 400');
+  const imu = async (x, y, z, ms) => {
+    await run(`IMU 0 ${x} ${y} ${z}`);
+    await run(`TICK ${ms}`);
   };
+  const flick = async (rate, back) => {
+    await imu(0, rate, 0, 100);
+    await imu(0, back, 0, 100);
+    await imu(0, 0, 0, 400);
+  };
+  const selected = async () => (await state()).selectedText;
   try {
     await controller.open('Short.md');
     // A look right with two bursts of speed 0.3 s apart: one link.
-    await run('IMU 0 0 200 0');
-    await run('TICK 100');
-    await run('IMU 0 0 0 0');
-    await run('TICK 200');
-    await run('IMU 0 0 200 0');
-    await run('TICK 100');
-    assert.equal((await state()).selectedText, 'the other note');
-    // Coming back to center does not step back.
-    await run('IMU 0 0 -150 0');
-    await run('TICK 100');
-    await run('IMU 0 0 0 0');
-    await run('TICK 300');
-    assert.equal((await state()).selectedText, 'the other note');
-    assert.ok(diagnostics.some((line) => /turn peak 200, fast \d+ ms; back 150 \(return\)/u.test(line)),
+    await imu(0, 200, 0, 100);
+    await imu(0, 0, 0, 200);
+    await imu(0, 200, 0, 100);
+    assert.equal(await selected(), 'the other note');
+    assert.ok(diagnostics.some((line) => /^turn right ignored: \d+ ms after the last step/u.test(line)),
       diagnostics.join('\n'));
+    // Coming back to center fast does not step back.
+    await imu(0, -150, 0, 160);
+    await imu(0, 0, 0, 300);
+    assert.equal(await selected(), 'the other note');
     // The next look right steps once.
     await flick(200, -150);
-    assert.equal((await state()).selectedText, 'Long > Section 33');
-    // One slow, long turn right (1.2 s fast): still only one link.
-    await run('IMU 0 0 800 0');
-    await run('TICK 1200');
-    assert.equal((await state()).selectedText, 'Nowhere');
-    // The small bounce at the end of the turn is not the return, so the
-    // real swing back (fast, after the head was still) is taken as it.
-    await run('IMU 0 0 -100 0');
-    await run('TICK 100');
-    await run('IMU 0 0 0 0');
-    await run('TICK 400');
-    await run('IMU 0 0 -600 0');
-    await run('TICK 200');
-    await run('IMU 0 0 0 0');
-    await run('TICK 400');
-    assert.equal((await state()).selectedText, 'Nowhere');
-    // A slow return (never fast) lets the next look right through 0.7 s
-    // after the last step: no long wait.
-    await run('IMU 0 0 200 0');
-    await run('TICK 100');
-    await run('IMU 0 0 0 0');
-    await run('TICK 700');
-    await run('IMU 0 0 200 0');
-    await run('TICK 100');
-    assert.equal((await state()).selectedText, 'Long > Section 33',
-      'wrapped to the first link, then the next');
-    await run('IMU 0 0 -150 0');
-    await run('TICK 100');
-    await run('IMU 0 0 0 0');
-    await run('TICK 400');
-    assert.equal((await state()).selectedText, 'Long > Section 33');
-    // Holding the head turned (no return) rearms after 0.7 s, and the late
-    // swing back is still taken as the return.
-    await flick(200, 0);
-    assert.equal((await state()).selectedText, 'Nowhere');
-    await run('TICK 1200');
-    await flick(-200, 0);
-    assert.equal((await state()).selectedText, 'Nowhere');
-    assert.ok(diagnostics.some((line) => line.startsWith('link turn left taken as the return')),
-      diagnostics.join('\n'));
-    // A left flick from center then goes back a link.
+    assert.equal(await selected(), 'Long > Section 33');
+    // One slow, long turn right (1.2 s fast): still only one link, and the
+    // fast swing back after holding it does not step left.
+    await imu(0, 800, 0, 1200);
+    assert.equal(await selected(), 'Nowhere');
+    await imu(0, 0, 0, 800);
+    await imu(0, -600, 0, 300);
+    await imu(0, 0, 0, 300);
+    assert.equal(await selected(), 'Nowhere');
+    // A gentle return (never past the threshold) still counts as back, so
+    // a left flick straight after it steps back a link.
+    await imu(0, 200, 0, 160);
+    assert.equal(await selected(), 'the other note', 'wrapped to the first link');
+    await imu(0, 0, 0, 100);
+    await imu(0, -60, 0, 600);
+    await imu(0, 0, 0, 200);
+    assert.ok(diagnostics.some((line) => line.startsWith('  back to center')), diagnostics.join('\n'));
     await flick(-200, 150);
-    assert.equal((await state()).selectedText, 'Long > Section 33');
+    assert.equal(await selected(), 'Nowhere');
+    // A quick right straight after a return is not held up by it.
+    await imu(0, -200, 0, 100); // the head is centered: this left steps
+    assert.equal(await selected(), 'Long > Section 33');
+    await imu(0, 200, 0, 120); // fast return
+    await imu(0, 0, 0, 120);
+    await imu(0, 0, 0, 300);
+    await imu(0, 200, 0, 100);
+    assert.equal(await selected(), 'Nowhere');
+    // An up/down swing during a turn is part of the turn, not a nod.
+    await imu(0, 0, 0, 600);
+    await imu(0, -300, 100, 80);
+    await imu(0, -300, -100, 80);
+    await imu(0, 0, 100, 80);
+    await imu(0, 0, -100, 80);
+    await imu(0, 0, 0, 400);
+    const view = await state();
+    assert.equal(view.title, 'Short', 'no link opened');
+    // That left swing was the head coming back from the last right turn.
+    assert.equal(view.selectedText, 'Nowhere');
+    assert.ok(diagnostics.some((line) => line.startsWith('turn left is the return')), diagnostics.join('\n'));
   } finally {
     sim.close();
   }

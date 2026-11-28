@@ -101,24 +101,17 @@ function log(source, text) {
   const time = new Date().toTimeString().slice(0, 8);
   logEntries.push(`${time} ${source} ${text}`);
   if (logEntries.length > MAX_LOG_LINES) logEntries.shift();
-  logLines.textContent = logEntries.join('\n');
+  logLines.value = logEntries.join('\n');
   logLines.scrollTop = logLines.scrollHeight;
 }
 
-async function copyLog() {
-  const text = logEntries.join('\n');
-  try {
-    await navigator.clipboard.writeText(text);
-    setStatus('Glasses log copied.');
-  } catch {
-    // Some WebViews block the clipboard: select the text for a manual copy.
-    const range = document.createRange();
-    range.selectNodeContents(logLines);
-    const selection = getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-    setStatus('Log selected. Use your phone\'s Copy to copy it.');
-  }
+// MemoMind plugin pages have no clipboard (the Host refuses it with "Web
+// capability unavailable"), so select the log for the phone's own Copy.
+function selectLog() {
+  logLines.focus();
+  logLines.select();
+  logLines.setSelectionRange(0, logLines.value.length);
+  setStatus('Log selected. Use your phone\'s Copy to copy it.');
 }
 
 function setConnection(text, isConnected) {
@@ -613,10 +606,10 @@ $('#show-tutorial').addEventListener('click', () => void setTutorialHidden(false
 importZip.addEventListener('click', () => void importNotes('zip'));
 search.addEventListener('input', () => renderLibrary());
 backButton.addEventListener('click', () => void controller.back());
-$('#log-copy').addEventListener('click', () => void copyLog());
+$('#log-copy').addEventListener('click', selectLog);
 $('#log-clear').addEventListener('click', () => {
   logEntries.length = 0;
-  logLines.textContent = '';
+  logLines.value = '';
 });
 autoScrollButton.addEventListener('click', () => void controller.setAutoScroll(!controller.autoScroll));
 $('#recenter').addEventListener('click', async () => {

@@ -105,7 +105,7 @@ Head tracking details (all adjustable in the phone plugin's **Head control** pan
   MD Reader always turns the display back on when it closes.
 - **Glasses log** (bottom of the phone plugin): what the glasses report, such
   as the capabilities they offer, IMU and display call results, settings
-  received, gestures and shake swings. **Copy log** to share it.
+  received, gestures and shake swings. **Select log** selects it all for the phone's Copy (plugin pages have no clipboard access).
 
 **Document position:** a thin vertical line just right of the tilt guide
 shows where you are in the note. Its full length (the text area's height)
