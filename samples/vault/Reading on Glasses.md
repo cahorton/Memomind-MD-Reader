@@ -15,4 +15,4 @@ what *dwell* means, or read the [[Projects/Field Notes]].
 
 ## Pausing
 
-Single-click to pause head scrolling and recentre.
+Single-click to pause head scrolling and recenter.

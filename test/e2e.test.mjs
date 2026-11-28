@@ -141,7 +141,9 @@ test('opens a note, highlights links by head turn, follows and goes back', async
     await controller.open('Short.md');
     let view = await state();
     assert.equal(view.title, 'Short');
-    assert.match(view.page, /^# Short\nGo to the other note or Long > Section 33\.\nMissing: Nowhere\./u);
+    assert.match(view.page, /^Short\nGo to the other note or Long > Section 33\.\nMissing: Nowhere\./u);
+    // The heading line is drawn bold; it is not a link.
+    assert.deepEqual(view.bold, ['Short']);
     assert.equal(view.links, 3);
     assert.equal(view.hint, '3 links');
     assert.equal(view.underlines.length, 3);
@@ -297,7 +299,8 @@ test('heading links land on the right page, and font changes keep the place', as
     let view = await state();
     assert.equal(view.title, 'Long');
     assert.ok(view.pageIndex > 5);
-    assert.match(view.page, /## Section 33/u);
+    assert.match(view.page, /^Section 33$/mu);
+    assert.ok(view.bold.includes('Section 33'));
 
     // Same-note heading link reuses the layout and jumps forward.
     await controller.open('Long.md', { offset: 0 });
@@ -313,7 +316,7 @@ test('heading links land on the right page, and font changes keep the place', as
     await run(`BTN ${BUTTON.primary} ${ACTION.double}`);
     view = await state();
     assert.ok(view.pageIndex > before);
-    assert.match(view.page, /## Section 15/u);
+    assert.match(view.page, /^Section 15$/mu);
 
     // Large font: fewer lines per page, same reading position.
     const start = controller.page.pageStart;
@@ -340,7 +343,7 @@ test('single click pauses head control; long press with no history exits', async
     await run('TICK 3000');
     assert.equal((await state()).pageIndex, 0);
 
-    // Re-enabling recentres on the current pose, so the tilt is now neutral.
+    // Re-enabling recenters on the current pose, so the tilt is now neutral.
     await run(`BTN ${BUTTON.primary} ${ACTION.single}`);
     await run('TICK 3000');
     view = await state();
@@ -615,7 +618,7 @@ test('three head shakes turn the display off; three nods turn it back on', async
     view = await state();
     assert.equal(view.screenOn, 1);
     assert.equal(view.imuMode, 3);
-    assert.equal(view.hint, 'Look ahead: recentring in 2');
+    assert.equal(view.hint, 'Look ahead: recentering in 2');
     await run('TICK 2000');
 
     // Any button also wakes it, and that press does nothing else.
@@ -683,13 +686,13 @@ test('head shakes and nods are also read from the gyro, with a log on the phone'
     }
     view = await state();
     assert.equal(view.screenOn, 1);
-    assert.equal(view.hint, 'Look ahead: recentring in 2');
+    assert.equal(view.hint, 'Look ahead: recentering in 2');
     assert.ok(diagnostics.includes('screen_turn_on(1) -> 0'));
     // Straight ahead is taken after the countdown, where the head then is
     // (here 5 degrees up), not mid-nod.
     await run('IMU 5 0 0 0');
     await run('TICK 2100');
-    assert.equal((await state()).hint, 'Recentred');
+    assert.equal((await state()).hint, 'Recentered');
     await run('TICK 2500');
     const page = (await state()).pageIndex;
     await run('IMU -15 0 0 0');
@@ -848,24 +851,24 @@ test('one nod opens the highlighted link; a nod never turns the page', async () 
   }
 });
 
-test('Recentre tilt counts down, then takes the pose you hold as straight ahead', async () => {
+test('Recenter tilt counts down, then takes the pose you hold as straight ahead', async () => {
   const { sim, controller, run, state, diagnostics } = await harness();
   try {
     await controller.open('Long.md');
     // Tap on the phone while looking down at it, then look up to read.
     await run('IMU -30 0 0 0');
     await run('TICK 200');
-    await controller.recentre(2000);
+    await controller.recenter(2000);
     await run('TICK 300');
-    assert.equal((await state()).hint, 'Look ahead: recentring in 2');
+    assert.equal((await state()).hint, 'Look ahead: recentering in 2');
     await run('IMU 15 0 0 0');
     await run('TICK 1000');
-    assert.equal((await state()).hint, 'Look ahead: recentring in 1');
+    assert.equal((await state()).hint, 'Look ahead: recentering in 1');
     await run('TICK 800');
     let view = await state();
-    assert.equal(view.hint, 'Recentred');
+    assert.equal(view.hint, 'Recentered');
     assert.equal(view.pageIndex, 0, 'moving during the countdown must not page');
-    assert.ok(diagnostics.includes('recentred'));
+    assert.ok(diagnostics.includes('recentered'));
 
     // 15 degrees up is now straight ahead: holding it does nothing...
     await run('TICK 2500');
@@ -875,16 +878,16 @@ test('Recentre tilt counts down, then takes the pose you hold as straight ahead'
     await run('TICK 600');
     assert.equal((await state()).pageIndex, 1);
 
-    // Recentring also resumes head control after a tap paused it.
+    // Recentering also resumes head control after a tap paused it.
     await run('IMU 0 0 0 0');
     await run('TICK 1000');
     await run(`BTN ${BUTTON.primary} ${ACTION.single}`);
     assert.equal((await state()).headEnabled, 0);
-    await controller.recentre(500);
+    await controller.recenter(500);
     await run('TICK 1000');
     view = await state();
     assert.equal(view.headEnabled, 1);
-    assert.equal(view.hint, 'Recentred');
+    assert.equal(view.hint, 'Recentered');
   } finally {
     sim.close();
   }
@@ -965,10 +968,10 @@ test('tapping the phone text jumps the glasses to that spot, keeping the layout'
   try {
     await controller.open('Long.md');
     const text = controller.current.rendered.text;
-    const target = Buffer.byteLength(text.slice(0, text.indexOf('## Section 20')));
+    const target = Buffer.byteLength(text.slice(0, text.indexOf('Section 20\n')));
     await controller.jumpTo(target + 5);
     let view = await state();
-    assert.match(view.page, /## Section 20/u);
+    assert.match(view.page, /^Section 20$/mu);
     assert.ok(controller.page.pageStart <= target + 5 && controller.page.pageEnd > target + 5);
     assert.equal(controller.history.length, 0, 'a jump is not a link: no history entry');
     const jumped = view.pageIndex;
@@ -1069,10 +1072,11 @@ test('a page break starts a new glasses page, keeping its links together', async
   try {
     await controller.open('Breaks.md');
     let view = await state();
-    assert.equal(view.page, '# A\nOne.');
+    assert.equal(view.page, 'A\nOne.');
     await run(`BTN ${BUTTON.down} ${ACTION.trigger}`);
     view = await state();
-    assert.equal(view.page, '# B\nTwo Other and Short.');
+    assert.equal(view.page, 'B\nTwo Other and Short.');
+    assert.deepEqual(view.bold, ['B']);
     assert.equal(view.links, 2);
     await run(`BTN ${BUTTON.down} ${ACTION.trigger}`);
     view = await state();
@@ -1080,7 +1084,7 @@ test('a page break starts a new glasses page, keeping its links together', async
     assert.equal(view.footer, '3 / 3');
     // Back up, and a jump into the second page lands there.
     await run(`BTN ${BUTTON.up} ${ACTION.trigger}`);
-    assert.equal((await state()).page, '# B\nTwo Other and Short.');
+    assert.equal((await state()).page, 'B\nTwo Other and Short.');
     await controller.jumpTo(0);
     await controller.jumpTo(controller.current.rendered.text.indexOf('Two'));
     assert.equal((await state()).pageIndex, 1);

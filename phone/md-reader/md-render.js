@@ -1,6 +1,6 @@
 // Markdown → glasses display text.
 //
-// The glasses font has no bold, italics or colour, so Markdown is flattened to
+// The glasses font has no bold, italics or color, so Markdown is flattened to
 // readable plain text. Links survive as byte spans into that text, which is
 // what the glasses need to underline, select and follow them. Offsets are
 // UTF-8 byte offsets because the glasses address the text by byte.
@@ -266,14 +266,16 @@ export function renderMarkdown(source) {
     if (heading) {
       output.blank();
       output.beginLine();
+      // No "#" marks: the heading's span is recorded instead, and the glasses
+      // draw it bold.
       const start = output.bytes;
-      output.append(`${heading[1]} `);
       const body = heading[2].replace(/\s+\^[\w-]+$/u, '');
       writeInline(output, body, references);
       output.headings.push({
         text: cleanText(body.replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/gu, '$2')),
         level: heading[1].length,
         offset: start,
+        end: output.bytes,
       });
       output.afterHeading = true;
       continue;

@@ -21,7 +21,7 @@
 #define COMMAND_CLOSE 4U
 #define COMMAND_NOTICE 5U
 #define COMMAND_AUTOSCROLL 6U
-#define COMMAND_RECENTRE 7U
+#define COMMAND_RECENTER 7U
 
 #define EVENT_NEED_WINDOW 1U
 #define EVENT_PAGE 2U
@@ -31,7 +31,7 @@
 #define EVENT_AUTOSCROLL 6U
 #define EVENT_DIAG 7U
 
-#define GLASSES_VERSION 16U
+#define GLASSES_VERSION 17U
 #define DIAG_BYTES 120U
 
 #define OPEN_HEADER_BYTES 21U
@@ -52,6 +52,10 @@
 #define MAX_PAGE_LINKS 32U
 #define MAX_UNDERLINES 40U
 #define MAX_SELECT_BOXES 4U
+/* Window spans from this id up are headings (base + level), drawn bold. */
+#define HEADING_ID_BASE UINT16_C(0xFF00)
+#define MAX_PAGE_HEADINGS 6U
+#define MAX_BOLD_LINES 8U
 #define BOX_PAD_X 3
 #define BOX_PAD_Y 2
 #define TITLE_BYTES 160U
@@ -96,9 +100,9 @@
 /* After a note opens (a link, going back, a jump), page turns wait this long:
  * the end of the nod that opened it must not page the new note. */
 #define OPEN_GUARD_MS 2000U
-/* Waking the display recentres after this countdown: the head is still
+/* Waking the display recenters after this countdown: the head is still
  * moving from the nods that woke it. */
-#define WAKE_RECENTRE_MS 2000U
+#define WAKE_RECENTER_MS 2000U
 /* The link-open nod may be slower: down and back up within this long. */
 #define OPEN_NOD_GAP_MS 1000U
 /* Nods are gentler than head turns, so they have their own speed threshold. */
@@ -116,7 +120,7 @@
 #define CALIBRATION_SAMPLES 8U
 #define PITCH_SCALE 256
 #define SETTLE_MS 600U
-#define HOLD_RECENTRE_MS 2500U
+#define HOLD_RECENTER_MS 2500U
 #define RETURN_WINDOW_MS 6000U
 #define YAW_CONFIRM_SAMPLES 2U
 #define YAW_MIN_LOCK_MS 350U
@@ -168,6 +172,10 @@ typedef struct {
      * with the link text redrawn dark inside it. */
     gm_plugin_lvgl_obj_t *select_box[MAX_SELECT_BOXES];
     gm_plugin_lvgl_obj_t *select_text[MAX_SELECT_BOXES];
+    /* Headings are drawn bold: each heading line is drawn again, 1 px right. */
+    gm_plugin_lvgl_obj_t *bold_line[MAX_BOLD_LINES];
+    md_link_t page_headings[MAX_PAGE_HEADINGS];
+    uint16_t page_heading_count;
     gm_plugin_lvgl_obj_t *guide_track;
     gm_plugin_lvgl_obj_t *guide_tick[2];
     gm_plugin_lvgl_obj_t *guide_marker;
@@ -273,7 +281,7 @@ typedef struct {
      * update_pitch) so a calibration taken while looking at the phone heals. */
     int32_t neutral_fp;
     int32_t previous_neutral_fp;
-    int8_t recentred_zone;
+    int8_t recentered_zone;
     uint32_t return_window;
     uint8_t settling;
     uint32_t settle_elapsed;
@@ -282,9 +290,9 @@ typedef struct {
      * continuous mode, so a start taken while looking at the phone heals. */
     uint8_t neutral_confirmed;
     uint8_t confirm_on_calibration;
-    /* Phone "Recentre tilt": counts down, then recalibrates neutral. */
-    uint32_t recentre_ms;
-    uint8_t recentre_seconds;
+    /* Phone "Recenter tilt": counts down, then recalibrates neutral. */
+    uint32_t recenter_ms;
+    uint8_t recenter_seconds;
     uint32_t open_guard_ms;
     int8_t tilt_zone;
     uint8_t tilt_fired;
@@ -566,6 +574,9 @@ static void show_message(md_reader_t *self, const char *text)
         set_hidden(self, self->select_box[index], true);
     for (uint16_t index = 0U; index < MAX_UNDERLINES; ++index)
         set_hidden(self, self->underline[index], true);
+    for (uint16_t index = 0U; index < MAX_BOLD_LINES; ++index)
+        set_hidden(self, self->bold_line[index], true);
+    self->page_heading_count = 0U;
     show_arrow(self, 0);
     update_footer(self);
     update_hint(self);
@@ -656,6 +667,11 @@ static void calculate_layout(md_reader_t *self)
     for (uint16_t index = 0U; index < MAX_SELECT_BOXES; ++index) {
         if (self->select_text[index] != 0)
             self->ui->style_set(self->select_text[index], GM_PLUGIN_LVGL_STYLE_TEXT_FONT,
+                                font, GM_PLUGIN_LVGL_SELECTOR_MAIN);
+    }
+    for (uint16_t index = 0U; index < MAX_BOLD_LINES; ++index) {
+        if (self->bold_line[index] != 0)
+            self->ui->style_set(self->bold_line[index], GM_PLUGIN_LVGL_STYLE_TEXT_FONT,
                                 font, GM_PLUGIN_LVGL_SELECTOR_MAIN);
     }
 
@@ -907,14 +923,46 @@ static void collect_page_links(md_reader_t *self)
     uint32_t page_start = self->page_starts[self->current_page];
     uint32_t page_end = page_start + self->libc->strlen(self->page_text);
     self->page_link_count = 0U;
-    for (uint16_t index = 0U; index < self->window_link_count &&
-         self->page_link_count < MAX_PAGE_LINKS; ++index) {
+    self->page_heading_count = 0U;
+    for (uint16_t index = 0U; index < self->window_link_count; ++index) {
         md_link_t link = self->window_links[index];
         if (link.end <= page_start || link.start >= page_end) continue;
         if (link.start < page_start) link.start = page_start;
         if (link.end > page_end) link.end = page_end;
-        self->page_links[self->page_link_count++] = link;
+        if (link.id >= HEADING_ID_BASE && link.id != NO_LINK) {
+            if (self->page_heading_count < MAX_PAGE_HEADINGS)
+                self->page_headings[self->page_heading_count++] = link;
+        } else if (self->page_link_count < MAX_PAGE_LINKS) {
+            self->page_links[self->page_link_count++] = link;
+        }
     }
+}
+
+/* Bold headings: each heading line drawn a second time, 1 px to the right. */
+static void layout_headings(md_reader_t *self)
+{
+    uint16_t used = 0U;
+    for (uint16_t heading = 0U; heading < self->page_heading_count; ++heading) {
+        for (uint16_t line = 0U; line < self->line_count && used < MAX_BOLD_LINES; ++line) {
+            uint32_t from;
+            uint32_t to;
+            int16_t x0;
+            int16_t x1;
+            uint32_t length;
+            if (!link_segment(self, &self->page_headings[heading], line, &from, &to, &x0, &x1))
+                continue;
+            length = to - from;
+            if (length >= MEASURE_BYTES) length = MEASURE_BYTES - 1U;
+            self->libc->memcpy(self->measure, self->page_text + from, length);
+            self->measure[length] = '\0';
+            self->ui->label_set_text(self->bold_line[used], self->measure);
+            self->ui->obj_set_pos(self->bold_line[used], x0 + 1,
+                                  (int16_t)(line * self->line_height));
+            set_hidden(self, self->bold_line[used], false);
+            ++used;
+        }
+    }
+    for (; used < MAX_BOLD_LINES; ++used) set_hidden(self, self->bold_line[used], true);
 }
 
 /* A skinny chevron above the text (scrolled up) or below it (scrolled down),
@@ -969,6 +1017,7 @@ static void render_page(md_reader_t *self, uint16_t index, uint16_t select_id)
         }
     }
     layout_underlines(self);
+    layout_headings(self);
     apply_selection(self);
     /* Only a page turn gets an arrow; opening or jumping clears it. */
     show_arrow(self, self->arrow_pending);
@@ -1144,7 +1193,7 @@ static void reset_head_state(md_reader_t *self)
     self->settle_elapsed = 0U;
     self->neutral_confirmed = 0U;
     self->return_window = 0U;
-    self->recentred_zone = 0;
+    self->recentered_zone = 0;
     self->yaw_locked = 0U;
     self->yaw_hits = 0U;
     self->yaw_candidate = 0;
@@ -1236,11 +1285,11 @@ static void turn_page(md_reader_t *self, int8_t zone)
  * Pitch paging. A tilt past the threshold, held for the dwell, turns one page;
  * in continuous mode (repeat_ms != 0) it keeps turning a page every repeat_ms
  * while held. Looking down pages down. Neutral stays where it was set (at
- * start, by a tap, or by the phone's Recentre); it does not follow the head
+ * start, by a tap, or by the phone's Recenter); it does not follow the head
  * while reading, which made it creep lower page after page.
  *  - Coming back from a page turn, tilts are ignored briefly (SETTLE_MS) so
  *    the return swing never pages the other way.
- *  - Until neutral is confirmed (a tap, a Recentre, or a return from a page
+ *  - Until neutral is confirmed (a tap, a Recenter, or a return from a page
  *    turn), a tilt held well past its page turn is taken as the new reading
  *    pose. This heals a start taken while looking down at the phone, and a
  *    quick return to the old pose soon after restores it without paging.
@@ -1270,7 +1319,7 @@ static void update_pitch(md_reader_t *self, int16_t pitch, uint32_t dt)
         int32_t from_previous =
             (int32_t)pitch * PITCH_SCALE - self->previous_neutral_fp;
         if (zone == 0) return;
-        if (self->return_window != 0U && zone == -self->recentred_zone &&
+        if (self->return_window != 0U && zone == -self->recentered_zone &&
             from_previous < enter * PITCH_SCALE &&
             from_previous > -enter * PITCH_SCALE) {
             self->neutral_fp = self->previous_neutral_fp;
@@ -1284,7 +1333,7 @@ static void update_pitch(md_reader_t *self, int16_t pitch, uint32_t dt)
         self->repeat_elapsed = 0U;
     } else if ((self->tilt_zone > 0 && delta < leave) ||
                (self->tilt_zone < 0 && delta > -leave)) {
-        /* A glance that never turned a page needs no recentring. */
+        /* A glance that never turned a page needs no recentering. */
         leave_zone(self, self->tilt_fired != 0U);
         return;
     }
@@ -1305,11 +1354,11 @@ static void update_pitch(md_reader_t *self, int16_t pitch, uint32_t dt)
     }
     /* Until neutral is confirmed, a long hold means it was taken in the
      * wrong pose (looking at the phone): the held pose becomes neutral. Once
-     * confirmed, neutral only moves on a tap or the phone's Recentre. */
-    hold_limit = self->neutral_confirmed != 0U ? UINT32_MAX : HOLD_RECENTRE_MS;
+     * confirmed, neutral only moves on a tap or the phone's Recenter. */
+    hold_limit = self->neutral_confirmed != 0U ? UINT32_MAX : HOLD_RECENTER_MS;
     if (self->zone_elapsed >= hold_limit) {
         self->previous_neutral_fp = self->neutral_fp;
-        self->recentred_zone = self->tilt_zone;
+        self->recentered_zone = self->tilt_zone;
         self->return_window = RETURN_WINDOW_MS;
         self->neutral_fp = (int32_t)pitch * PITCH_SCALE;
         leave_zone(self, true);
@@ -1572,49 +1621,49 @@ static bool handle_autoscroll(md_reader_t *self, const uint8_t *data,
     return true;
 }
 
-/* Counts down ("Look ahead: recentring in 2"), then takes the pose held as
+/* Counts down ("Look ahead: recentering in 2"), then takes the pose held as
  * straight ahead. Head paging waits meanwhile. */
-static void start_recentre(md_reader_t *self, uint32_t delay_ms)
+static void start_recenter(md_reader_t *self, uint32_t delay_ms)
 {
     if (self->imu_available == 0U) return;
     leave_zone(self, false);
-    self->recentre_ms = delay_ms == 0U ? 1U : delay_ms;
-    self->recentre_seconds = 0xFFU;
-    diag(self, "recentre in %lu ms", (unsigned long)self->recentre_ms);
+    self->recenter_ms = delay_ms == 0U ? 1U : delay_ms;
+    self->recenter_seconds = 0xFFU;
+    diag(self, "recenter in %lu ms", (unsigned long)self->recenter_ms);
 }
 
-static bool handle_recentre(md_reader_t *self, const uint8_t *data, uint32_t length)
+static bool handle_recenter(md_reader_t *self, const uint8_t *data, uint32_t length)
 {
     if (length != 4U || self->imu_available == 0U) return false;
-    /* Recentring means head control is wanted, even if a tap paused it. */
+    /* Recentering means head control is wanted, even if a tap paused it. */
     if (self->head_enabled == 0U) {
         self->head_enabled = 1U;
         set_imu(self, true);
     }
-    start_recentre(self, read_u16(data + 2));
+    start_recenter(self, read_u16(data + 2));
     return true;
 }
 
-/* Runs the recentre countdown; true while head control should hold off. */
-static bool update_recentre(md_reader_t *self, uint32_t elapsed_ms)
+/* Runs the recenter countdown; true while head control should hold off. */
+static bool update_recenter(md_reader_t *self, uint32_t elapsed_ms)
 {
     char text[40];
     uint8_t seconds;
-    if (self->recentre_ms == 0U) return false;
-    if (elapsed_ms >= self->recentre_ms) {
-        self->recentre_ms = 0U;
+    if (self->recenter_ms == 0U) return false;
+    if (elapsed_ms >= self->recenter_ms) {
+        self->recenter_ms = 0U;
         reset_head_state(self);
         self->confirm_on_calibration = 1U;
         update_guide_visibility(self);
-        show_notice(self, "Recentred");
-        diag(self, "recentred");
+        show_notice(self, "Recentered");
+        diag(self, "recentered");
         return false;
     }
-    self->recentre_ms -= elapsed_ms;
-    seconds = (uint8_t)((self->recentre_ms + 999U) / 1000U);
-    if (seconds != self->recentre_seconds) {
-        self->recentre_seconds = seconds;
-        self->libc->snprintf(text, sizeof(text), "Look ahead: recentring in %u",
+    self->recenter_ms -= elapsed_ms;
+    seconds = (uint8_t)((self->recenter_ms + 999U) / 1000U);
+    if (seconds != self->recenter_seconds) {
+        self->recenter_seconds = seconds;
+        self->libc->snprintf(text, sizeof(text), "Look ahead: recentering in %u",
                              (unsigned int)seconds);
         show_notice(self, text);
     }
@@ -1780,7 +1829,7 @@ static bool receive_message(md_reader_t *self, const uint8_t *data,
     case COMMAND_SETTINGS: return handle_settings(self, data, length);
     case COMMAND_NOTICE: return handle_notice(self, data, length);
     case COMMAND_AUTOSCROLL: return handle_autoscroll(self, data, length);
-    case COMMAND_RECENTRE: return handle_recentre(self, data, length);
+    case COMMAND_RECENTER: return handle_recenter(self, data, length);
     case COMMAND_CLOSE:
         if (length != 6U || read_u32(data + 2) != self->session) return false;
         wipe_private_data(self);
@@ -1805,7 +1854,7 @@ static void toggle_head(md_reader_t *self)
     set_imu(self, true);
     /* Tapping to resume is a deliberate "this is neutral". */
     self->confirm_on_calibration = self->head_enabled;
-    show_notice(self, self->head_enabled != 0U ? "Head scroll on, recentred"
+    show_notice(self, self->head_enabled != 0U ? "Head scroll on, recentered"
                                                : "Head scroll paused");
 }
 
@@ -1838,8 +1887,8 @@ static void set_screen(md_reader_t *self, bool on)
     }
     /* Raw head tracking pauses while off. */
     set_imu(self, true);
-    /* On waking, recentre once the head has settled from the nods. */
-    if (on && self->head_enabled != 0U) start_recentre(self, WAKE_RECENTRE_MS);
+    /* On waking, recenter once the head has settled from the nods. */
+    if (on && self->head_enabled != 0U) start_recenter(self, WAKE_RECENTER_MS);
     else if (on) show_notice(self, "Display on");
 }
 
@@ -2039,6 +2088,16 @@ static gm_plugin_result_t create_ui(md_reader_t *self)
         self->underline[index] = create_line(self, self->viewport, COLOR_DIM, 1);
         if (self->underline[index] == 0) return GM_PLUGIN_ENOMEM;
     }
+    for (uint16_t index = 0U; index < MAX_BOLD_LINES; ++index) {
+        gm_plugin_lvgl_obj_t *bold = self->ui->label_create(self->viewport);
+        if (bold == 0) return GM_PLUGIN_ENOMEM;
+        self->ui->label_set_long_mode(bold, GM_PLUGIN_LVGL_LABEL_CLIP);
+        self->ui->style_set(bold, GM_PLUGIN_LVGL_STYLE_TEXT_COLOR, color(COLOR_TEXT),
+                            GM_PLUGIN_LVGL_SELECTOR_MAIN);
+        self->ui->label_set_text(bold, "");
+        self->ui->obj_add_flag(bold, GM_PLUGIN_LVGL_FLAG_HIDDEN);
+        self->bold_line[index] = bold;
+    }
     /* Drawn by the plugin rather than with LVGL's label text selection, which
      * showed only the dark text (no background) on the glasses. */
     for (uint16_t index = 0U; index < MAX_SELECT_BOXES; ++index) {
@@ -2150,7 +2209,7 @@ static gm_plugin_result_t on_start(void *opaque)
     self->arrow_shown = 0;
     self->arrow_elapsed = 0U;
     self->confirm_on_calibration = 0U;
-    self->recentre_ms = 0U;
+    self->recenter_ms = 0U;
     self->open_guard_ms = 0U;
     self->nod_threshold = DEFAULT_NOD_THRESHOLD;
     self->brightness_lock = 0U;
@@ -2225,9 +2284,9 @@ static void on_loop(void *opaque, uint32_t elapsed_ms)
     self->open_guard_ms = self->open_guard_ms > elapsed_ms
         ? self->open_guard_ms - elapsed_ms : 0U;
     update_autoscroll(self, elapsed_ms);
-    /* While the recentre countdown runs, head moves (looking up from the
+    /* While the recenter countdown runs, head moves (looking up from the
      * phone) must not page. */
-    if (update_recentre(self, elapsed_ms)) return;
+    if (update_recenter(self, elapsed_ms)) return;
     update_head(self, elapsed_ms);
 }
 
@@ -2274,6 +2333,8 @@ static void on_stop(void *opaque)
         self->underline[index] = 0;
     for (uint16_t index = 0U; index < MAX_SELECT_BOXES; ++index)
         self->select_box[index] = self->select_text[index] = 0;
+    for (uint16_t index = 0U; index < MAX_BOLD_LINES; ++index)
+        self->bold_line[index] = 0;
 }
 
 gm_plugin_result_t gm_plugin_entry(const gm_plugin_host_api_t *host,

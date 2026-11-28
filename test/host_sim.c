@@ -287,6 +287,16 @@ static void dump(void)
            r->guide_marker ? r->guide_marker->w : -1,
            r->guide_tick[0] && r->guide_tick[0]->point_count ?
                (int)(r->guide_tick[0]->points[1].x - r->guide_tick[0]->points[0].x + 1) : -1);
+    printf(",\"bold\":[");
+    first = 1;
+    for (unsigned i = 0; i < MAX_BOLD_LINES; ++i) {
+        gm_plugin_lvgl_obj_t *bold = r->bold_line[i];
+        if (bold == 0 || bold->hidden) continue;
+        printf("%s", first ? "" : ",");
+        json_string(bold->text);
+        first = 0;
+    }
+    printf("]");
     printf(",\"selectedText\":");
     if (r->selected >= 0 && (uint16_t)r->selected < r->page_link_count) {
         static char selected_text[512];

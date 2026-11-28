@@ -15,7 +15,7 @@ const STATE_SAVE_DELAY_MS = 800;
 const FOLDER_KEY = 'md-reader.folder.v1';
 const UI_KEY = 'md-reader.ui.v1';
 const TUTORIAL_KEY = 'md-reader.tutorial.v1';
-const RECENTRE_DELAY_MS = 2000;
+const RECENTER_DELAY_MS = 2000;
 
 const $ = (selector) => document.querySelector(selector);
 const bridgeState = $('#bridge-state');
@@ -258,7 +258,7 @@ async function importNotes(kind) {
     setStatus('Opening the file picker…');
     const { count, replaced } = await vault.pick(kind);
     if (count === 0) {
-      setStatus('Import cancelled.');
+      setStatus('Import canceled.');
       return;
     }
     await reloadVault();
@@ -346,7 +346,9 @@ function renderPreview() {
   const { links } = doc.rendered;
   const pageStart = page?.pageStart ?? 0;
   const pageEnd = page?.pageEnd || pageStart;
-  const cuts = [pageStart, pageEnd, ...links.flatMap((link) => [link.start, link.end])];
+  const headings = doc.rendered.headings ?? [];
+  const cuts = [pageStart, pageEnd, ...links.flatMap((link) => [link.start, link.end]),
+    ...headings.flatMap((heading) => [heading.offset, heading.end])];
   // Page breaks (form feeds) get their own piece, drawn as a dashed rule.
   for (let index = doc.rendered.text.indexOf('\f'); index >= 0; index = doc.rendered.text.indexOf('\f', index + 1)) {
     const byte = utf8Length(doc.rendered.text.slice(0, index));
@@ -366,6 +368,8 @@ function renderPreview() {
     span.textContent = isBreak ? '' : piece.text;
     span.dataset.start = String(piece.start);
     if (isBreak) span.classList.add('page-break');
+    const heading = headings.find((entry) => piece.start >= entry.offset && piece.end <= entry.end);
+    if (heading) span.classList.add('heading', `level-${Math.min(heading.level, 3)}`);
     if (pageEnd > pageStart && piece.start >= pageStart && piece.end <= pageEnd) {
       span.classList.add('on-glasses');
       firstOnGlasses ??= span;
@@ -607,10 +611,10 @@ $('#log-clear').addEventListener('click', () => {
   logLines.textContent = '';
 });
 autoScrollButton.addEventListener('click', () => void controller.setAutoScroll(!controller.autoScroll));
-$('#recentre').addEventListener('click', async () => {
-  await controller.recentre(RECENTRE_DELAY_MS);
-  setStatus(`Look where you read: the glasses recentre in ${RECENTRE_DELAY_MS / 1000} s.`);
-  log('phone', 'sent recentre');
+$('#recenter').addEventListener('click', async () => {
+  await controller.recenter(RECENTER_DELAY_MS);
+  setStatus(`Look where you read: the glasses recenter in ${RECENTER_DELAY_MS / 1000} s.`);
+  log('phone', 'sent recenter');
 });
 for (const type of ['pointerdown', 'touchstart', 'wheel']) {
   preview.addEventListener(type, () => { lastPreviewTouch = Date.now(); }, { passive: true });

@@ -11,8 +11,8 @@ The phone plugin has a built-in **MD Reader Tutorial** folder
 (`phone/md-reader/tutorial.js`): ten glasses pages in three linked notes,
 written with page breaks so each page is one screen and every action sits
 next to its undo. **Start here** (4 pages) covers turning pages, the tilt
-guide, pausing and recentring, the display and links, and ends on two links
-to practise with. **Links and going back** (2) has more practice links;
+guide, pausing and recentering, the display and links, and ends on two links
+to practice with. **Links and going back** (2) has more practice links;
 **Continuous scrolling** (4) covers continuous mode and auto-scroll, with
 pages to scroll through, and ends with brightness and hiding the tutorial.
 It opens on the glasses on first start. **Hide tutorial** under the vault
@@ -30,10 +30,10 @@ it back.
 | **Nod once** (with a link highlighted) | Open the highlighted link, hands-free |
 | **Double-click** | Open the highlighted link |
 | **Long press** | Back to the previous note (with nothing to go back to: 3 s exit countdown, release to cancel) |
-| **Single click** | Stop auto-scroll if it is running; otherwise pause or resume head control (resuming recentres "neutral" on your current pose). To recentre: click, wait a second, click again; two quick clicks are a double-click |
+| **Single click** | Stop auto-scroll if it is running; otherwise pause or resume head control (resuming recenters "neutral" on your current pose). To recenter: click, wait a second, click again; two quick clicks are a double-click |
 | **Shake head "no" 3 times** (within ~4 s) | Turn the glasses display off; head tracking and auto-scroll pause |
-| **Nod 3 times** (or press any button) while off | Turn the display back on, then recentre after a 2 s "Look ahead" countdown |
-| **Recentre tilt** (phone button) | After a 2 s countdown on the glasses ("Recentre in 2", "1"), the pose you hold becomes straight ahead. Tap, then look where you read. |
+| **Nod 3 times** (or press any button) while off | Turn the display back on, then recenter after a 2 s "Look ahead" countdown |
+| **Recenter tilt** (phone button) | After a 2 s countdown on the glasses ("Recenter in 2", "1"), the pose you hold becomes straight ahead. Tap, then look where you read. |
 | **Start auto-scroll** (phone button) | A page every *pause*, wherever you look; stops at the end of the note, on a tap, or when another note opens |
 | Ring up/down, page up/down | Previous / next page |
 | Ring left/right | Previous / next link |
@@ -53,7 +53,7 @@ Head tracking details (all adjustable in the phone plugin's **Head control** pan
   for 2 s, then stays dim until the next turn, so you can still tell after
   looking away.
 - **Neutral stays put.** It is taken when head control starts, and moves only
-  when you single-click the glasses or tap **Recentre tilt** on the phone. It
+  when you single-click the glasses or tap **Recenter tilt** on the phone. It
   does not follow your head while you read. (Up to v0.10 it did, which made it
   creep lower page after page.)
   - Coming back from a page turn, tilts are ignored for 0.6 s, so the return
@@ -62,7 +62,7 @@ Head tracking details (all adjustable in the phone plugin's **Head control** pan
     turns wait 2 s, so the end of the nod that opened it does not page the
     new note.
   - One safety net remains for a start taken while looking down at the phone:
-    until neutral is confirmed (a click, a Recentre, or coming back from any
+    until neutral is confirmed (a click, a Recenter, or coming back from any
     page turn), a tilt held 2.5 s past its page turn becomes the new
     straight-ahead. You get at most one stray page, not endless paging. If you
     go back to the old pose within a few seconds, it is restored without
@@ -126,7 +126,10 @@ phone (Web plugin, JS)                          glasses (.gmp, C)
 - **Phone** (`phone/md-reader`): imports notes through the Host file picker,
   either several `.md` files or a zipped vault (folder paths kept). It renders
   Markdown to plain text the glasses font can show:
-  - headings keep their `#`
+  - headings lose their `#` marks; their spans go to the glasses (as window
+    spans with ids from `0xFF00`, plus the level), which draw them bold by
+    drawing each heading line again 1 px to the right, and the phone shows
+    them bold and larger
   - lists use `·`, tasks `[ ]`/`[x]`, quotes `|`, callouts `NOTE: …`
   - emphasis, HTML, front matter and `%% comments %%` are stripped
   - images become `[image: alt]`
@@ -209,7 +212,7 @@ to this folder (or pass `--sdk`). Then:
   you look up, and `gyro_x - gyro_y` is negative when you turn left. If either
   is reversed on the glasses, use **Swap up/down** / **Swap left/right**.
 - Default thresholds are guesses until tried on a real head.
-- Grey levels (`0xDB` dim text, `0x92` guide) assume the 8-bit LVGL colour maps
+- Gray levels (`0xDB` dim text, `0x92` guide) assume the 8-bit LVGL color maps
   to brightness. Check them on the display.
 
 ## License

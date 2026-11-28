@@ -14,43 +14,40 @@ const pages = (...parts) => `${parts.map((part) => part.trim()).join(`\n${BREAK}
 // Rule for this text: every action that changes something sits on the same
 // page as how to undo it. A page the reader cannot see (display off, a note
 // left behind) is no help.
-// Ten pages in all: 4 + 2 + 4.
+// Nine pages in all: 3 + 2 + 4.
 const startHere = pages(`
 # Start here
-To turn the page, look down a little and hold it, then look back up. To go back a page, look up the same way. Try it now.
-`, `
-## The tilt guide
-The square on the right is your head. A page turns once it is fully past a tick; an arrow shows which way it went.
-One tap pauses head scrolling; tap again to resume. To recentre, tap, wait a second, then tap again.
+The square on the right is your head. To scroll down, look "below" the lower line. To scroll up, look "above" the upper line. By default, you have to reset (look level) between each page scroll.
+Tap to pause head controls; tap again to resume. To recenter, tap, wait, then tap again.
 `, `
 ## Display and links
-Shaking "no" turns the display off. Nod or press a button to turn it on, then look ahead while it recentres.
-Turn your head right or left to box a link. Nod once to open it, long-press to come back.
+Shaking "no" turns the display off. Nod or press a button to turn it on, then look ahead while it recenters.
+Turn your head right or left to select a link. Nod once to open it, long-press to come back.
 `, `
 ## Practice
-Box one of these and nod to open it. Long-press to come back. (With nothing to come back to, a long press counts down to exit: let go to cancel.)
+Select one of these and nod to open it. Long-press to come back. (With nothing to come back to, a long press counts down to exit: let go to cancel.)
 - [[2 Links and going back|Links and going back]]
 - [[3 Continuous scrolling|Continuous scrolling]]
 `);
 
 const linksAndBack = pages(`
 # Links and going back
-Box one, nod to open it, long-press to come back:
+Select one, nod to open it, long-press to come back:
 - [[1 Start here|Start here]]
-- [[1 Start here#The tilt guide|The tilt guide]]
+- [[1 Start here#Display and links|Display and links]]
 - [[3 Continuous scrolling|Continuous scrolling]]
 `, `
 ## Good to know
-After a link opens, pages wait 2 seconds, so the end of your nod does not turn one. On the phone, tap a word in the note text to jump there.
+There is a 2-second cool-down after a link opens. On the phone, you can tap a word in the note text to jump there.
 Long-press to go back, or open [[3 Continuous scrolling|Continuous scrolling]].
 `);
 
 const continuous = pages(`
 # Continuous scrolling
-On the phone, under Head control, turn on **Keep scrolling while I look up/down** and set **Pause between pages**. Then hold a look down to keep paging; come back to level to stop. Turn it off for one page per look.
+To read longer documents, turn on **Keep scrolling while I look up/down** on the phone. Then you will keep scrolling with a pause between pages while you look up or down.
 `, `
 ## Practice
-Hold your look down and pages keep coming, one per pause. Hold it up to scroll back. This page and the next are here to scroll through.
+Keep looking down, and pages keep scrolling. Look up to scroll back. This page and the next are here to scroll through.
 `, `
 ## Auto-scroll
 **Start auto-scroll** on the phone turns pages on a timer, wherever you look. Tap the glasses to stop it.

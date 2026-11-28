@@ -6,6 +6,9 @@ export const PROTOCOL_VERSION = 1;
 export const NO_LINK = 0xffff;
 export const GLASSES_WINDOW_BYTES = 8192;
 export const MAX_WINDOW_LINKS = 128;
+// Window spans with an id from HEADING_ID_BASE up are headings (base + level),
+// not links: the glasses draw them bold.
+export const HEADING_ID_BASE = 0xff00;
 const MAX_TITLE_BYTES = 160;
 const MAX_NOTICE_BYTES = 96;
 
@@ -91,8 +94,8 @@ export function encodeSettings(settings) {
   return data;
 }
 
-// Recentre: after delayMs the glasses take the current head pose as neutral.
-export function encodeRecentre(delayMs) {
+// Recenter: after delayMs the glasses take the current head pose as neutral.
+export function encodeRecenter(delayMs) {
   const { data, view } = header(4, 7);
   view.setUint16(2, Math.max(0, Math.min(10000, Math.round(delayMs))));
   return data;
@@ -166,6 +169,11 @@ export function windowFor(rendered, bytes, offset, maxBytes = GLASSES_WINDOW_BYT
   const slice = utf8Prefix(bytes.subarray(start), Math.min(maxBytes, GLASSES_WINDOW_BYTES));
   const end = start + slice.length;
   const links = [];
+  for (const heading of rendered.headings ?? []) {
+    if (links.length < MAX_WINDOW_LINKS && heading.end > start && heading.offset < end && heading.end > heading.offset) {
+      links.push({ start: heading.offset, end: heading.end, id: HEADING_ID_BASE + heading.level });
+    }
+  }
   rendered.links.forEach((link, id) => {
     if (links.length < MAX_WINDOW_LINKS && link.end > start && link.start < end) {
       links.push({ start: link.start, end: link.end, id });

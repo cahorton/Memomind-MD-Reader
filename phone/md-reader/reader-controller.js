@@ -7,7 +7,7 @@ import {
   NO_LINK,
   encodeAutoScroll,
   encodeNotice,
-  encodeRecentre,
+  encodeRecenter,
   encodeOpen,
   encodeSettings,
   encodeWindow,
@@ -124,8 +124,8 @@ export class ReaderController {
     if (this.autoScroll) await this.setAutoScroll(true);
   }
 
-  async recentre(delayMs = 2000) {
-    await this.send(encodeRecentre(delayMs));
+  async recenter(delayMs = 2000) {
+    await this.send(encodeRecenter(delayMs));
   }
 
   async setAutoScroll(on) {
