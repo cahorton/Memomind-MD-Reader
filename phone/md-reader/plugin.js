@@ -3,7 +3,7 @@ import { MD_CHANNEL, MD_EVENT_CHANNEL, decodeEvent } from './md-protocol.js';
 import { ReaderController, defaultSettings } from './reader-controller.js';
 import { Vault } from './vault.js';
 import { utf8Length } from './md-render.js';
-import { PHONE_VERSION } from './version.js';
+import { RELEASE } from './version.js';
 import { TUTORIAL_FOLDER, TUTORIAL_START } from './tutorial.js';
 import { browseRoot, compareNames, dirname, listFolder, noteTitle } from './vault-links.js';
 
@@ -44,8 +44,13 @@ const status = $('#status');
 const versions = $('#versions');
 let glassesVersion = null;
 
+// Phone and glasses share one release number; say so if they differ.
 function showVersions() {
-  versions.textContent = `v${PHONE_VERSION}${glassesVersion === null ? '' : ` · glasses v${glassesVersion}`}`;
+  const matched = glassesVersion === null || glassesVersion === RELEASE;
+  versions.textContent = matched
+    ? `v${RELEASE}`
+    : `Phone v${RELEASE} · glasses v${glassesVersion}: update both to the same version`;
+  versions.classList.toggle('mismatch', !matched);
 }
 const logLines = $('#log-lines');
 const MAX_LOG_LINES = 300;

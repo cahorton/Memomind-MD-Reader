@@ -219,6 +219,16 @@ to this folder (or pass `--sdk`). Then:
 
 `npm run studio -- --remove` undoes it.
 
+## Versioning
+
+Phone and glasses share one release number, kept in
+`phone/md-reader/version.js` (`RELEASE`). The glasses plugin's version is
+`RELEASE` and the phone plugin's is `0.RELEASE.0`, since its package needs
+`x.y.z`. Bump both manifests, `package.json` and `GLASSES_VERSION` in
+`md_reader.c` together; `npm test` fails if they differ. The phone header
+shows `vRELEASE`, or a warning when the glasses report a different number
+(one half updated without the other).
+
 ## Not yet verified on hardware
 
 - Shake-to-sleep did nothing on the first hardware try (v0.6.0, firmware

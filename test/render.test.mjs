@@ -157,13 +157,15 @@ test('zip notes keep their folders, under the zip name when they have no top fol
   assert.equal(zipPrefix(['s1/a.md', 's2/b.md'], 'My Vault.ZIP'), 'My Vault/');
 });
 
-test('the version shown on the phone matches the manifests', async () => {
-  const { PHONE_VERSION } = await import('../phone/md-reader/version.js');
+test('phone and glasses share one release number', async () => {
+  const { RELEASE, PHONE_VERSION } = await import('../phone/md-reader/version.js');
   const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  assert.equal(PHONE_VERSION, `0.${RELEASE}.0`);
   assert.equal(PHONE_VERSION, JSON.parse(read('../phone/md-reader/manifest.json')).version);
   assert.equal(PHONE_VERSION, JSON.parse(read('../package.json')).version);
   const glassesVersion = Number(/#define GLASSES_VERSION (\d+)U/u.exec(read('../glass/md_reader/md_reader.c'))[1]);
-  assert.equal(glassesVersion, JSON.parse(read('../glass/md_reader/manifest.json')).version);
+  assert.equal(glassesVersion, RELEASE, 'glasses GLASSES_VERSION matches the release');
+  assert.equal(JSON.parse(read('../glass/md_reader/manifest.json')).version, RELEASE);
   assert.deepEqual(decodeEvent(Uint8Array.from([1, 5, 0, 0, 0, 3, glassesVersion])),
     { type: 'hello', session: 3, glassesVersion });
 });
