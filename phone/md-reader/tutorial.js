@@ -19,16 +19,14 @@ const pages = (...parts) => `${parts.map((part) => part.trim()).join(`\n${BREAK}
 // Nine pages in all: 3 + 2 + 4.
 const startHere = pages(`
 # Start here
-The face on the right is your head. To scroll down, look "below" the lower line. To scroll up, look "above" the upper line. By default, you have to reset (look level) between each page scroll.
-Tap to pause head controls; tap again to resume. To recenter, tap, wait, then tap again.
+The face on the right is your head. To scroll down, look "below" the lower line. To scroll up, look "above" the upper line. By default, you have to reset (look level) between each page scroll. The fat bar all the way to the right shows your position in the document.
 `, `
-## Display and links
-Shaking "no" turns the display off. Nod or press a button to turn it on, then look ahead while it recenters.
-Gentle head turns right or left move between links. Nod once to open it, long-press to come back.
-The fat bar all the way to the right shows your position in the document.
+## Controls
+Tap to pause head controls; tap again to resume. To recenter, tap, wait, then tap again. Shaking "no" turns the display off. Nod or press a button to turn it on, then look ahead while it recenters.
+
 `, `
-## Practice
-Select one of these and nod to open it. Long-press to come back. (With no links, a long press counts down to exit: let go to cancel.)
+## Links
+Gentle head turns right or left move between links. Nod to open the selected link, long-press to come back. Try selecting link below and nod to open it. (With no links, a long press counts down to exit: let go to cancel.)
 - [[Tutorial Doc 2|Tutorial Doc 2: Links and going back]]
 - [[Tutorial Doc 3|Tutorial Doc 3: Continuous scrolling]]
 `);
@@ -37,7 +35,7 @@ const linksAndBack = pages(`
 # Links and going back
 Select one, nod to open it, long-press to come back:
 - [[Tutorial Doc 1|Tutorial Doc 1: Start here]]
-- [[Tutorial Doc 1#Display and links|Display and links]]
+- [[Tutorial Doc 1#Controls|Controls]]
 - [[Tutorial Doc 3|Tutorial Doc 3: Continuous scrolling]]
 `, `
 ## Good to know
@@ -50,7 +48,7 @@ const continuous = pages(`
 To read longer documents, turn on **Keep scrolling while I look up/down** on the phone. Then you will keep scrolling with a pause between pages while you look up or down.
 `, `
 ## Practice
-Keep looking down, and pages keep scrolling. Look up to scroll back. This page and the next are here to scroll through.
+With "keep scrolling on" in the app, keep looking down, and pages keep scrolling. Look up to scroll back. With it off, look down, reset, then down again.  This page and the next are here to scroll through.
 `, `
 ## Auto-scroll
 **Start auto-scroll** on the phone turns pages on a timer, wherever you look. Tap the glasses to stop it.
