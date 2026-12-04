@@ -235,22 +235,18 @@ Phone and glasses share one release number, kept in
 shows `vRELEASE`, or a warning when the glasses report a different number
 (one half updated without the other).
 
-## Not yet verified on hardware
+## Hardware notes
 
-- Shake-to-sleep did nothing on the first hardware try (v0.6.0, firmware
-  events only). v0.7.0 adds gyro detection and the Glasses log to find out
-  whether the firmware sends shake events and whether `screen_turn_on`
-  works. Swing counts and gaps are `SHAKE_SWINGS` / `NOD_SWINGS` /
-  `SWING_GAP_MS` in `md_reader.c`.
+These were checked on real MemoMind glasses.
 
+- Shake-to-sleep works. The glasses' own firmware shake events were not
+  reliable, so MD Reader counts gyro swings itself: five alternating swings,
+  each within 0.4 s of the last (`SHAKE_SWINGS`, `SHAKE_GAP_MS`). Waking uses
+  five up/down swings (`NOD_SWINGS`, `SWING_GAP_MS`) or any button.
+  `screen_turn_on` works.
 - IMU axis signs: pitch rises when you look up, and `gyro_x - gyro_y` is
-  positive when you turn right. That is what **Swap left/right** gave on the
-  author's glasses in release 26; release 27 makes it the default and clears a
-  saved swap once. If either direction is reversed on your glasses, use
-  **Swap up/down** / **Swap left/right**.
-- Default thresholds are guesses until tried on a real head.
-- Gray levels (`0xDB` dim text, `0x92` guide) assume the 8-bit LVGL color maps
-  to brightness. Check them on the display.
+  positive when you turn right. If either direction is reversed on your
+  glasses, use **Swap up/down** / **Swap left/right** in the phone settings.
 
 ## License
 
