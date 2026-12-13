@@ -16,7 +16,7 @@ const pages = (...parts) => `${parts.map((part) => part.trim()).join(`\n${BREAK}
 // Rule for this text: every action that changes something sits on the same
 // page as how to undo it. A page the reader cannot see (display off, a note
 // left behind) is no help.
-// Nine pages in all: 3 + 2 + 4.
+// Ten pages in all: 3 + 3 + 4.
 const startHere = pages(`
 # Start here
 The face on the right is your head. To scroll down, look "below" the lower line. To scroll up, look "above" the upper line. By default, you have to reset (look level) between each page scroll. The fat bar all the way to the right shows your position in the document.
@@ -37,6 +37,9 @@ Select one, nod to open it, long-press to come back:
 - [[Tutorial Doc 1|Tutorial Doc 1: Start here]]
 - [[Tutorial Doc 1#Controls|Controls]]
 - [[Tutorial Doc 3|Tutorial Doc 3: Continuous scrolling]]
+`, `
+## With a ring
+With a ring paired to the glasses (such as Kiwear): swipe down or up to turn pages, right or left to pick a link, press to open it, long-press to come back. Try it on the links on the page before. If a swipe goes the wrong way, swap it on the phone.
 `, `
 ## Good to know
 There is a 2-second cool-down after a link opens. On the phone, you can tap a word in the note text to jump there.

@@ -38,6 +38,9 @@ export const defaultSettings = Object.freeze({
   turnThreshold: 120,
   invertPitch: false,
   invertYaw: false,
+  // A paired ring (for example Kiwear): flip its swipe directions.
+  ringSwapUpDown: false,
+  ringSwapLeftRight: false,
   tiltGuide: true,
   largeFont: false,
 });

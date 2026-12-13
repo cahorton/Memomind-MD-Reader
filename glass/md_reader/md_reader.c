@@ -10,6 +10,10 @@
  */
 #include "gm_plugin_lvgl_api.h"
 #include "gm_plugin_libc.h"
+/* Ring and remote input. Older SDK checkouts lack it; use our copy. */
+#ifndef GM_PLUGIN_EXTENSION_INPUT
+#include "md_reader_input.h"
+#endif
 
 #define MD_CHANNEL UINT16_C(0x4D44)
 #define MD_EVENT_CHANNEL UINT16_C(0x4D45)
@@ -31,7 +35,7 @@
 #define EVENT_AUTOSCROLL 6U
 #define EVENT_DIAG 7U
 
-#define GLASSES_VERSION 28U
+#define GLASSES_VERSION 29U
 #define DIAG_BYTES 120U
 
 #define OPEN_HEADER_BYTES 21U
@@ -87,6 +91,8 @@
 #define FLAG_GESTURE_SLEEP 0x08U
 #define FLAG_NOD_OPEN 0x10U
 #define FLAG_INVERTED_LINK 0x20U
+#define FLAG_RING_SWAP_UP_DOWN 0x40U
+#define FLAG_RING_SWAP_LEFT_RIGHT 0x80U
 
 /* Shake "no" this many times to turn the display off, nod to turn it on. */
 #define GESTURE_COUNT 3U
@@ -152,6 +158,23 @@
 #define WINDOW_RETRY_MS 2500U
 #define NOTICE_DURATION_MS 1500U
 #define EXIT_HOLD_MS 3000U
+
+/* A ring (for example Kiwear) or remote paired to the glasses. Swipes move
+ * pages (up/down) and links (left/right), a press opens the highlighted link
+ * and a long press goes back. A select key held this long is a long press. */
+#define RING_LONG_MS 600U
+/* A scroll wheel turns at most one page this often. */
+#define RING_WHEEL_GAP_MS 250U
+/* The same direction button twice within this is one press reported twice. */
+#define RING_REPEAT_GAP_MS 150U
+/* Moves (pointer, touch drag) are logged at most this often. */
+#define RING_MOVE_LOG_MS 1000U
+#define RING_UP 1U
+#define RING_DOWN 2U
+#define RING_LEFT 3U
+#define RING_RIGHT 4U
+#define RING_SELECT 5U
+#define RING_BACK 6U
 
 #define SIDE_MARGIN 20
 #define TOP_MARGIN 6
@@ -363,7 +386,21 @@ typedef struct {
     uint8_t back_sent;
     uint32_t exit_elapsed;
     uint8_t exit_seconds;
+
+    /* Ring and remote input (HOGP Input extension). */
+    const gm_plugin_input_extension_api_t *input;
+    uint8_t input_active;
+    uint8_t ring_select_down;  /* a select key is held */
+    uint8_t ring_select_long;  /* ... and already counted as a long press */
+    uint32_t ring_select_ms;
+    uint32_t ring_wheel_ms;    /* timestamp of the last wheel page turn */
+    uint32_t ring_move_log_ms;
+    uint8_t ring_last_button;  /* last direction button and action, to drop doubles */
+    uint8_t ring_last_action;
+    uint32_t ring_last_button_ms;
 } md_reader_t;
+
+_Static_assert(sizeof(gm_plugin_input_event_t) == 40U, "HOGP input event is 40 bytes");
 
 static md_reader_t reader;
 
@@ -1277,7 +1314,7 @@ static void follow_selected(md_reader_t *self)
     uint16_t id = selected_link_id(self);
     if (id == NO_LINK) {
         show_notice(self, self->page_link_count == 0U ? "No links on this page"
-                                                      : "Turn head to pick a link");
+                                                      : "Turn or swipe to pick a link");
         return;
     }
     if (send_follow(self, id)) show_notice(self, "Opening...");
@@ -2150,6 +2187,213 @@ static bool handle_gesture(md_reader_t *self, const gm_plugin_event_t *event)
     return true;
 }
 
+/* ------------------------------------------------------------------ */
+/* Ring and remote                                                     */
+/* ------------------------------------------------------------------ */
+
+static const char *ring_action_name(uint8_t action)
+{
+    switch (action) {
+    case RING_UP: return "up";
+    case RING_DOWN: return "down";
+    case RING_LEFT: return "left";
+    case RING_RIGHT: return "right";
+    case RING_SELECT: return "select";
+    default: return "back";
+    }
+}
+
+/* One ring gesture: swipe up/down pages, left/right picks a link, a press
+ * opens it and a long press goes back. */
+static void ring_action(md_reader_t *self, uint8_t action, const char *from)
+{
+    diag(self, "ring %s (%s)", ring_action_name(action), from);
+    /* While the display is off, a ring gesture only wakes it. */
+    if (self->screen_off != 0U) {
+        set_screen(self, true);
+        return;
+    }
+    /* Any ring gesture cancels the exit countdown a long press started. */
+    if (self->exit_active != 0U) {
+        set_exit(self, false);
+        show_notice(self, "Exit canceled");
+        return;
+    }
+    if ((self->flags & FLAG_RING_SWAP_UP_DOWN) != 0U) {
+        if (action == RING_UP) action = RING_DOWN;
+        else if (action == RING_DOWN) action = RING_UP;
+    }
+    if ((self->flags & FLAG_RING_SWAP_LEFT_RIGHT) != 0U) {
+        if (action == RING_LEFT) action = RING_RIGHT;
+        else if (action == RING_RIGHT) action = RING_LEFT;
+    }
+    switch (action) {
+    case RING_UP: previous_page(self); break;
+    case RING_DOWN: next_page(self); break;
+    case RING_LEFT: step_link(self, -1); break;
+    case RING_RIGHT: step_link(self, 1); break;
+    case RING_SELECT: follow_selected(self); break;
+    default:
+        /* Back to the previous note; with none, count down to exit so a
+         * stray long press can still be canceled. */
+        if (self->history_depth != 0U) {
+            go_back(self);
+        } else {
+            set_exit(self, true);
+            show_notice(self, "Any press cancels");
+        }
+        break;
+    }
+}
+
+static void ring_select_release(md_reader_t *self)
+{
+    bool short_press = self->ring_select_down != 0U && self->ring_select_long == 0U;
+    self->ring_select_down = 0U;
+    self->ring_select_long = 0U;
+    if (short_press) ring_action(self, RING_SELECT, "press");
+}
+
+/* Called from on_loop: a select key held past RING_LONG_MS is a long press. */
+static void update_ring(md_reader_t *self, uint32_t elapsed_ms)
+{
+    if (self->ring_select_down == 0U || self->ring_select_long != 0U) return;
+    self->ring_select_ms += elapsed_ms;
+    if (self->ring_select_ms < RING_LONG_MS) return;
+    self->ring_select_long = 1U;
+    ring_action(self, RING_BACK, "held");
+}
+
+/* Raw HOGP input. Gestures the Host recognizes (swipes, taps, long press)
+ * arrive as DOWN pulses; keys arrive as DOWN, REPEAT while held, then UP. */
+static void on_ring_input(void *context, const gm_plugin_input_event_t *event)
+{
+    md_reader_t *self = context;
+    uint8_t key;
+    uint8_t phase;
+    bool touch;
+    if (self == 0 || event == 0 || event->struct_size < sizeof(*event) ||
+        self->root == 0 || self->input_active == 0U)
+        return;
+    key = event->key;
+    phase = event->phase;
+    touch = event->source == GM_PLUGIN_INPUT_SOURCE_DIGITIZER ||
+        (key >= GM_PLUGIN_INPUT_KEY_TOUCH_DOWN &&
+         key <= GM_PLUGIN_INPUT_KEY_TOUCH_SWIPE_RIGHT);
+    /* Log what the ring sends, so a new ring can be mapped from the log.
+     * Pointer and drag moves are frequent: log them only now and then. */
+    if (phase != GM_PLUGIN_INPUT_PHASE_MOVE ||
+        event->timestamp_ms - self->ring_move_log_ms >= RING_MOVE_LOG_MS) {
+        if (phase == GM_PLUGIN_INPUT_PHASE_MOVE)
+            self->ring_move_log_ms = event->timestamp_ms;
+        diag(self, "ring input key %u phase %u src %u axis %u value %ld usage %x:%x",
+             (unsigned int)key, (unsigned int)phase, (unsigned int)event->source,
+             (unsigned int)event->axis, (long)event->value,
+             (unsigned int)event->usage_page, (unsigned int)event->usage_id);
+    }
+    if (phase == GM_PLUGIN_INPUT_PHASE_CANCEL) {
+        self->ring_select_down = 0U;
+        self->ring_select_long = 0U;
+        return;
+    }
+    if (touch) {
+        if (phase != GM_PLUGIN_INPUT_PHASE_DOWN) return;
+        switch (key) {
+        case GM_PLUGIN_INPUT_KEY_TOUCH_SWIPE_UP: ring_action(self, RING_UP, "swipe"); break;
+        case GM_PLUGIN_INPUT_KEY_TOUCH_SWIPE_DOWN: ring_action(self, RING_DOWN, "swipe"); break;
+        case GM_PLUGIN_INPUT_KEY_TOUCH_SWIPE_LEFT: ring_action(self, RING_LEFT, "swipe"); break;
+        case GM_PLUGIN_INPUT_KEY_TOUCH_SWIPE_RIGHT: ring_action(self, RING_RIGHT, "swipe"); break;
+        case GM_PLUGIN_INPUT_KEY_TOUCH_TAP: ring_action(self, RING_SELECT, "tap"); break;
+        case GM_PLUGIN_INPUT_KEY_TOUCH_LONG_PRESS: ring_action(self, RING_BACK, "long press"); break;
+        default: break; /* raw contacts: the Host turns them into gestures */
+        }
+        return;
+    }
+    if (key >= GM_PLUGIN_INPUT_KEY_REL_X && key <= GM_PLUGIN_INPUT_KEY_REL_HWHEEL) {
+        /* A scroll wheel: positive is up (or right). Pointer moves do nothing. */
+        if (event->value == 0 ||
+            (event->axis != GM_PLUGIN_INPUT_AXIS_WHEEL &&
+             event->axis != GM_PLUGIN_INPUT_AXIS_HWHEEL))
+            return;
+        if (self->ring_wheel_ms != 0U &&
+            event->timestamp_ms - self->ring_wheel_ms < RING_WHEEL_GAP_MS)
+            return;
+        self->ring_wheel_ms = event->timestamp_ms == 0U ? 1U : event->timestamp_ms;
+        if (event->axis == GM_PLUGIN_INPUT_AXIS_WHEEL)
+            ring_action(self, event->value > 0 ? RING_UP : RING_DOWN, "wheel");
+        else
+            ring_action(self, event->value > 0 ? RING_RIGHT : RING_LEFT, "wheel");
+        return;
+    }
+    if (key >= GM_PLUGIN_INPUT_KEY_ABS_X && key <= GM_PLUGIN_INPUT_KEY_ABS_PRESSURE)
+        return;
+    /* Keys. Select acts on release, so holding it can mean back instead. */
+    if (key == GM_PLUGIN_INPUT_KEY_SELECT || key == GM_PLUGIN_INPUT_KEY_MOUSE_LEFT ||
+        key == GM_PLUGIN_INPUT_KEY_GAMEPAD_A) {
+        if (phase == GM_PLUGIN_INPUT_PHASE_DOWN) {
+            self->ring_select_down = 1U;
+            self->ring_select_long = 0U;
+            self->ring_select_ms = 0U;
+        } else if (phase == GM_PLUGIN_INPUT_PHASE_UP) {
+            ring_select_release(self);
+        }
+        return;
+    }
+    if (phase != GM_PLUGIN_INPUT_PHASE_DOWN) return;
+    switch (key) {
+    case GM_PLUGIN_INPUT_KEY_UP:
+    case GM_PLUGIN_INPUT_KEY_PAGE_UP:
+    case GM_PLUGIN_INPUT_KEY_SCROLL_UP:
+        ring_action(self, RING_UP, "key");
+        break;
+    case GM_PLUGIN_INPUT_KEY_DOWN:
+    case GM_PLUGIN_INPUT_KEY_PAGE_DOWN:
+    case GM_PLUGIN_INPUT_KEY_SCROLL_DOWN:
+        ring_action(self, RING_DOWN, "key");
+        break;
+    case GM_PLUGIN_INPUT_KEY_LEFT:
+    case GM_PLUGIN_INPUT_KEY_PREV:
+        ring_action(self, RING_LEFT, "key");
+        break;
+    case GM_PLUGIN_INPUT_KEY_RIGHT:
+    case GM_PLUGIN_INPUT_KEY_NEXT:
+        ring_action(self, RING_RIGHT, "key");
+        break;
+    case GM_PLUGIN_INPUT_KEY_BACK:
+    case GM_PLUGIN_INPUT_KEY_LONG:
+    case GM_PLUGIN_INPUT_KEY_MOUSE_RIGHT:
+    case GM_PLUGIN_INPUT_KEY_GAMEPAD_B:
+        ring_action(self, RING_BACK, "key");
+        break;
+    default:
+        break; /* logged above */
+    }
+}
+
+/* Claim ring input from the Host's own navigation. Without the extension
+ * (older firmware), ring keys still arrive as direction buttons. */
+static void start_ring_input(md_reader_t *self)
+{
+    gm_plugin_result_t result;
+    self->input_active = 0U;
+    self->ring_select_down = 0U;
+    self->ring_select_long = 0U;
+    if (self->input == 0) return;
+    result = self->input->subscribe(GM_PLUGIN_INPUT_CLASS_KEY |
+                                    GM_PLUGIN_INPUT_CLASS_REL |
+                                    GM_PLUGIN_INPUT_CLASS_TOUCH,
+                                    on_ring_input, self);
+    self->input_active = result == GM_PLUGIN_OK ? 1U : 0U;
+    diag(self, "ring input subscribe -> %d", (int)result);
+}
+
+static void stop_ring_input(md_reader_t *self)
+{
+    if (self->input != 0) self->input->unsubscribe();
+    self->input_active = 0U;
+    self->ring_select_down = 0U;
+}
+
 static bool handle_button(md_reader_t *self, const gm_plugin_event_t *event)
 {
     gm_plugin_button_t button = event->data.button.button;
@@ -2189,27 +2433,38 @@ static bool handle_button(md_reader_t *self, const gm_plugin_event_t *event)
         }
         return true;
     }
-    if (action != GM_PLUGIN_BUTTON_ACTION_TRIGGER) return false;
+    /* Direction buttons come from a ring or remote when the Host navigates
+     * for it (no input extension). Which action they carry isn't documented,
+     * so take any press, but drop the same button with a different action
+     * within RING_REPEAT_GAP_MS (one press reported as two actions). */
+    diag(self, "button %u action %u", (unsigned int)button, (unsigned int)action);
+    if (action == GM_PLUGIN_BUTTON_ACTION_RELEASE || action == GM_PLUGIN_BUTTON_ACTION_UNKNOWN)
+        return false;
+    if (button == self->ring_last_button && action != self->ring_last_action &&
+        event->timestamp_ms - self->ring_last_button_ms < RING_REPEAT_GAP_MS)
+        return true;
+    self->ring_last_button = (uint8_t)button;
+    self->ring_last_action = (uint8_t)action;
+    self->ring_last_button_ms = event->timestamp_ms;
     switch (button) {
     case GM_PLUGIN_BUTTON_UP:
     case GM_PLUGIN_BUTTON_PAGE_UP:
     case GM_PLUGIN_BUTTON_SCROLL_UP:
-        previous_page(self);
+        ring_action(self, RING_UP, "button");
         break;
     case GM_PLUGIN_BUTTON_DOWN:
     case GM_PLUGIN_BUTTON_PAGE_DOWN:
     case GM_PLUGIN_BUTTON_SCROLL_DOWN:
-        next_page(self);
+        ring_action(self, RING_DOWN, "button");
         break;
     case GM_PLUGIN_BUTTON_LEFT:
-        step_link(self, -1);
+        ring_action(self, RING_LEFT, "button");
         break;
     case GM_PLUGIN_BUTTON_RIGHT:
-        step_link(self, 1);
+        ring_action(self, RING_RIGHT, "button");
         break;
     case GM_PLUGIN_BUTTON_BACK:
-        if (self->history_depth != 0U) go_back(self);
-        else exit_app(self);
+        ring_action(self, RING_BACK, "button");
         break;
     case GM_PLUGIN_BUTTON_HOME:
         exit_app(self);
@@ -2489,6 +2744,8 @@ static gm_plugin_result_t on_start(void *opaque)
          (unsigned int)self->imu_available, (unsigned int)self->gestures_available,
          (unsigned int)self->display_power_available);
     set_imu(self, true);
+    diag(self, "ring input extension %s", self->input != 0 ? "found" : "not on this firmware");
+    start_ring_input(self);
     send_hello(self);
     return GM_PLUGIN_OK;
 }
@@ -2518,6 +2775,7 @@ static void on_loop(void *opaque, uint32_t elapsed_ms)
             self->arrow_elapsed -= elapsed_ms;
         }
     }
+    update_ring(self, elapsed_ms);
     if (self->exit_active != 0U) {
         self->exit_elapsed += elapsed_ms;
         if (self->exit_elapsed >= EXIT_HOLD_MS) {
@@ -2553,6 +2811,9 @@ static void on_suspend(void *opaque)
     md_reader_t *self = opaque;
     set_imu(self, false);
     release_brightness(self);
+    /* The Host pauses ring delivery under an overlay. */
+    self->input_active = 0U;
+    self->ring_select_down = 0U;
 }
 
 static void on_resume(void *opaque)
@@ -2560,6 +2821,7 @@ static void on_resume(void *opaque)
     md_reader_t *self = opaque;
     set_imu(self, self->head_enabled != 0U);
     apply_brightness(self);
+    start_ring_input(self);
     send_hello(self);
 }
 
@@ -2572,6 +2834,7 @@ static void on_stop(void *opaque)
         self->screen_off = 0U;
     }
     set_imu(self, false);
+    stop_ring_input(self);
     release_brightness(self);
     wipe_private_data(self);
     if (self->root != 0) self->ui->obj_clean(self->root);
@@ -2634,6 +2897,17 @@ gm_plugin_result_t gm_plugin_entry(const gm_plugin_host_api_t *host,
         (host->capabilities & GM_PLUGIN_CAP_DISPLAY_CONTROL) != 0U &&
         host->display_control.auto_brightness_block != 0 &&
         host->display_control.brightness_set != 0 ? 1U : 0U;
+    /* Ring and remote input is optional too (newer firmware). */
+    reader.input = 0;
+    {
+        const void *api = 0;
+        const gm_plugin_input_extension_api_t *input;
+        if (host->extension_get(GM_PLUGIN_EXTENSION_INPUT, &api) == GM_PLUGIN_OK &&
+            api != 0) {
+            input = (const gm_plugin_input_extension_api_t *)api;
+            if (input->subscribe != 0 && input->unsubscribe != 0) reader.input = input;
+        }
+    }
     plugin->abi_version = GM_PLUGIN_ABI_MIN_VERSION;
     plugin->context = &reader;
     plugin->on_start = on_start;

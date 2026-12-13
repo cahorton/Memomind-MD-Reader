@@ -20,6 +20,13 @@ const sdkInclude = process.env.GM_SDK_INCLUDE ?? join(root, '..', 'plugin-open-p
 const BUTTON = { primary: 1, up: 2, down: 3, left: 4, right: 5, back: 10 };
 const GESTURE = { nod: 1, shake: 4 };
 const ACTION = { single: 1, double: 2, long: 3, veryLong: 4, release: 5, trigger: 6 };
+// A ring or remote through the HOGP Input extension: `RING <key> <phase> [axis value]`.
+const RING = {
+  up: 0, down: 1, left: 2, right: 3, select: 4, back: 5, wheel: 31,
+  tap: 45, longPress: 47, swipeUp: 48, swipeDown: 49, swipeLeft: 50, swipeRight: 51,
+};
+const PHASE = { down: 0, up: 1, move: 3 };
+const AXIS_WHEEL = 7;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -46,8 +53,8 @@ const notes = {
 };
 
 class Sim {
-  constructor() {
-    this.process = spawn(simPath, [], { stdio: ['pipe', 'pipe', 'inherit'] });
+  constructor(env = {}) {
+    this.process = spawn(simPath, [], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, ...env } });
     this.lines = createInterface({ input: this.process.stdout });
     this.waiters = [];
     this.buffer = [];
@@ -76,8 +83,8 @@ class Sim {
   }
 }
 
-async function harness({ startPitch = 0, vaultNotes = notes } = {}) {
-  const sim = new Sim();
+async function harness({ startPitch = 0, vaultNotes = notes, env = {} } = {}) {
+  const sim = new Sim(env);
   const outbox = [];
   const vault = { paths: Object.keys(vaultNotes), readNote: async (path) => vaultNotes[path] };
   const diagnostics = [];
@@ -1281,6 +1288,111 @@ test('picking links with several flicks in a row does not count as shaking the d
     const view = await state();
     assert.equal(view.screenOn, 1);
     assert.notEqual(view.selectedText, '');
+  } finally {
+    sim.close();
+  }
+});
+
+test('a ring: swipes page and pick links, a tap opens, a long press goes back', async () => {
+  const { sim, controller, run, state, diagnostics } = await harness();
+  try {
+    assert.ok(diagnostics.some((line) => /ring input subscribe -> 0/u.test(line)));
+    await controller.open('Long.md');
+    await run(`RING ${RING.swipeDown} ${PHASE.down}`);
+    assert.equal((await state()).pageIndex, 1);
+    await run(`RING ${RING.swipeUp} ${PHASE.down}`);
+    let view = await state();
+    assert.equal(view.pageIndex, 0);
+    // Swipe right picks the first link on the page; a tap opens it.
+    await run(`RING ${RING.swipeRight} ${PHASE.down}`);
+    assert.equal(selectedText(await state()), 'Short');
+    await run(`RING ${RING.tap} ${PHASE.down}`);
+    view = await state();
+    assert.equal(view.title, 'Short');
+    assert.equal(controller.history.length, 1);
+    // A long press comes back to where we were.
+    await run(`RING ${RING.longPress} ${PHASE.down}`);
+    view = await state();
+    assert.equal(view.title, 'Long');
+    assert.equal(controller.history.length, 0);
+    assert.equal(selectedText(view), 'Short');
+    // With nowhere to go back to, a long press counts down to exit, and any
+    // ring gesture cancels it without acting.
+    await run(`RING ${RING.longPress} ${PHASE.down}`);
+    assert.equal((await state()).exitActive, 1);
+    await run('TICK 1000');
+    await run(`RING ${RING.swipeDown} ${PHASE.down}`);
+    view = await state();
+    assert.equal(view.exitActive, 0);
+    assert.equal(view.pageIndex, 0);
+    assert.equal(view.hint, 'Exit canceled');
+    await run('TICK 4000');
+    assert.equal((await state()).exited, 0);
+    // A scroll wheel turns at most one page per notch burst.
+    await run(`RING ${RING.wheel} ${PHASE.move} ${AXIS_WHEEL} -1`);
+    await run(`RING ${RING.wheel} ${PHASE.move} ${AXIS_WHEEL} -1`);
+    assert.equal((await state()).pageIndex, 1);
+    await run('TICK 300');
+    await run(`RING ${RING.wheel} ${PHASE.move} ${AXIS_WHEEL} 1`);
+    assert.equal((await state()).pageIndex, 0);
+    // Every ring event is logged for mapping a new ring.
+    assert.ok(diagnostics.some((line) => /ring input key 49 phase 0 src 4/u.test(line)));
+  } finally {
+    sim.close();
+  }
+});
+
+test('ring keys: a press opens on release, a held press goes back, swaps follow the phone', async () => {
+  const { sim, controller, run, state } = await harness();
+  try {
+    await controller.open('Short.md');
+    await run(`RING ${RING.right} ${PHASE.down}`);
+    await run(`RING ${RING.right} ${PHASE.up}`);
+    assert.equal(selectedText(await state()), 'the other note');
+    // A short press opens the highlighted link when released.
+    await run(`RING ${RING.select} ${PHASE.down}`);
+    assert.equal((await state()).title, 'Short');
+    await run('TICK 100');
+    await run(`RING ${RING.select} ${PHASE.up}`);
+    assert.equal((await state()).title, 'Other');
+    // Held: back once it has been down long enough; the release does nothing.
+    await run(`RING ${RING.select} ${PHASE.down}`);
+    await run('TICK 700');
+    let view = await state();
+    assert.equal(view.title, 'Short');
+    await run(`RING ${RING.select} ${PHASE.up}`);
+    view = await state();
+    assert.equal(view.title, 'Short');
+    assert.equal(controller.history.length, 0);
+    assert.equal(selectedText(view), 'the other note');
+    // The phone's "Ring: swap swipe left/right" flips the ring only.
+    await controller.applySettings({ ringSwapLeftRight: true });
+    await run(`RING ${RING.swipeLeft} ${PHASE.down}`);
+    assert.equal(selectedText(await state()), 'Long > Section 33');
+    await controller.applySettings({ ringSwapUpDown: true });
+    await controller.open('Long.md');
+    await run(`RING ${RING.swipeUp} ${PHASE.down}`);
+    assert.equal((await state()).pageIndex, 1);
+  } finally {
+    sim.close();
+  }
+});
+
+test('without the input extension, ring keys still arrive as buttons; back counts down', async () => {
+  const { sim, controller, run, state, diagnostics } = await harness({ env: { SIM_NO_INPUT: '1' } });
+  try {
+    assert.ok(diagnostics.some((line) => /ring input extension not on this firmware/u.test(line)));
+    await controller.open('Short.md');
+    // A press reported twice (two actions at once) moves one link.
+    await run(`BTN ${BUTTON.right} ${ACTION.single}`);
+    await run(`BTN ${BUTTON.right} ${ACTION.trigger}`);
+    assert.equal(selectedText(await state()), 'the other note');
+    await run(`BTN ${BUTTON.back} ${ACTION.trigger}`);
+    assert.equal((await state()).exitActive, 1);
+    await run(`BTN ${BUTTON.down} ${ACTION.trigger}`);
+    const view = await state();
+    assert.equal(view.exitActive, 0);
+    assert.equal(view.exited, 0);
   } finally {
     sim.close();
   }

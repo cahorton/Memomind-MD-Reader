@@ -19,6 +19,8 @@ export const settingFlags = Object.freeze({
   gestureSleep: 0x08,
   nodOpen: 0x10,
   invertedLink: 0x20,
+  ringSwapUpDown: 0x40,
+  ringSwapLeftRight: 0x80,
 });
 
 const encoder = new TextEncoder();
@@ -77,6 +79,8 @@ export function encodeSettings(settings) {
   if (settings.gestureSleep) flags |= settingFlags.gestureSleep;
   if (settings.nodOpen) flags |= settingFlags.nodOpen;
   if (settings.linkHighlight === 'inverted') flags |= settingFlags.invertedLink;
+  if (settings.ringSwapUpDown) flags |= settingFlags.ringSwapUpDown;
+  if (settings.ringSwapLeftRight) flags |= settingFlags.ringSwapLeftRight;
   data[2] = settings.headEnabled ? 1 : 0;
   data[3] = Math.max(3, Math.min(45, Math.round(settings.pitchThreshold)));
   // The repeat interval is the continuous-mode pause; 0 means one page per look.

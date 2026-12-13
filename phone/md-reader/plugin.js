@@ -66,6 +66,8 @@ const settingInputs = {
   turnThreshold: $('#turn'),
   invertPitch: $('#invert-pitch'),
   invertYaw: $('#invert-yaw'),
+  ringSwapUpDown: $('#ring-swap-up-down'),
+  ringSwapLeftRight: $('#ring-swap-left-right'),
   largeFont: $('#large-font'),
   gestureSleep: $('#gesture-sleep'),
   nodOpen: $('#nod-open'),

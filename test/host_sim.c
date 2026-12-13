@@ -11,6 +11,8 @@
  *   TICK <ms>                 run on_loop in 20 ms steps
  *   CONNECT <0|1>             deliver a connection event
  *   GESTURE <id>              deliver an active firmware IMU gesture
+ *   RING <key> <phase> [axis value]  deliver a HOGP input event (ring/remote)
+ *   (SIM_NO_INPUT=1 in the environment: no input extension, as on older firmware)
  *   DUMP                      print the visible state as one JSON line
  *
  * Every command ends with "OK". bt_send() prints "EVT <hex>" lines.
@@ -189,8 +191,27 @@ static gm_plugin_display_brightness_t host_brightness_get(void) { return (gm_plu
 static int screen_on = 1;
 static gm_plugin_result_t host_screen_turn_on(bool on) { screen_on = on; return GM_PLUGIN_OK; }
 static bool host_screen_is_on(void) { return screen_on != 0; }
+/* The HOGP Input extension: one subscriber, as on the glasses. */
+static int input_missing;
+static gm_plugin_input_callback_t input_callback;
+static void *input_context;
+static gm_plugin_input_classes_t input_classes;
+static gm_plugin_result_t input_subscribe(gm_plugin_input_classes_t classes,
+                                          gm_plugin_input_callback_t callback, void *context)
+{
+    if (classes == 0 || callback == 0) return GM_PLUGIN_EINVAL;
+    input_classes = classes;
+    input_callback = callback;
+    input_context = context;
+    return GM_PLUGIN_OK;
+}
+static void input_unsubscribe(void) { input_callback = 0; input_context = 0; input_classes = 0; }
+static const gm_plugin_input_extension_api_t input_api = {
+    .subscribe = input_subscribe, .unsubscribe = input_unsubscribe,
+};
 static gm_plugin_result_t host_extension(gm_plugin_extension_id_t id, const void **api)
 {
+    if (id == GM_PLUGIN_EXTENSION_INPUT && !input_missing) { *api = &input_api; return GM_PLUGIN_OK; }
     if (id != GM_PLUGIN_EXTENSION_LIBC) { *api = 0; return GM_PLUGIN_ENOTSUP; }
     *api = &libc_api;
     return GM_PLUGIN_OK;
@@ -355,6 +376,8 @@ static int hex_value(char c)
 int main(void)
 {
     gm_plugin_descriptor_t descriptor;
+    /* SIM_NO_INPUT=1 runs as older firmware without the ring extension. */
+    if (getenv("SIM_NO_INPUT") != 0) input_missing = 1;
     char *line = 0;
     size_t capacity = 0;
     setvbuf(stdout, 0, _IOLBF, 0);
@@ -417,6 +440,22 @@ int main(void)
             event.data.imu_gesture.gesture = (gm_plugin_imu_gesture_t)atoi(line + 8);
             event.data.imu_gesture.active = true;
             descriptor.on_event(descriptor.context, &event);
+        } else if (strncmp(line, "RING ", 5) == 0) {
+            gm_plugin_input_event_t input;
+            unsigned key = 0, phase = 0, axis = 0;
+            int value = 0;
+            memset(&input, 0, sizeof(input));
+            sscanf(line + 5, "%u %u %u %d", &key, &phase, &axis, &value);
+            input.struct_size = sizeof(input);
+            input.key = (gm_plugin_input_key_t)key;
+            input.phase = (gm_plugin_input_phase_t)phase;
+            input.axis = (gm_plugin_input_axis_t)axis;
+            input.value = value;
+            if (key >= GM_PLUGIN_INPUT_KEY_TOUCH_DOWN && key <= GM_PLUGIN_INPUT_KEY_TOUCH_SWIPE_RIGHT)
+                input.source = GM_PLUGIN_INPUT_SOURCE_DIGITIZER;
+            input.timestamp_ms = now_ms;
+            if (input_callback != 0) input_callback(input_context, &input);
+            else printf("NO SUBSCRIBER\n");
         } else if (strncmp(line, "DUMP", 4) == 0) {
             dump();
         }
