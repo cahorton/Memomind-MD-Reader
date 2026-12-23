@@ -777,6 +777,7 @@ test('one nod opens the highlighted link; a nod never turns the page', async () 
     assert.equal((await state()).title, 'Short');
 
     await run(`BTN ${BUTTON.right} ${ACTION.trigger}`);
+    await run('TICK 600');
     // Down is not enough on its own; down and back up opens it.
     await run('IMU 0 0 0 -250');
     await run('TICK 120');
@@ -799,6 +800,7 @@ test('one nod opens the highlighted link; a nod never turns the page', async () 
     await run('TICK 2000'); // page turns wait 2 s after a note opens
     await run(`BTN ${BUTTON.right} ${ACTION.trigger}`);
     assert.equal((await state()).selectedText, 'Short');
+    await run('TICK 600');
     await run('IMU -20 0 0 -250');
     await run('TICK 400');
     await run('IMU 0 0 0 250');
@@ -1037,6 +1039,7 @@ test('the tutorial: page to the end of Start here, pick between its two links, o
     await run(`BTN ${BUTTON.right} ${ACTION.trigger}`);
     assert.equal((await state()).selectedText, 'Tutorial Doc 3: Continuous scrolling');
     await run(`BTN ${BUTTON.left} ${ACTION.trigger}`);
+    await run('TICK 600');
     await run('IMU 0 0 0 -200');
     await run('TICK 120');
     await run('IMU 0 0 0 200');
@@ -1062,6 +1065,7 @@ test('a note opened mid-nod is not paged by the rest of the nod', async () => {
     await run(`BTN ${BUTTON.right} ${ACTION.trigger}`);
     await run(`BTN ${BUTTON.right} ${ACTION.trigger}`);
     assert.equal((await state()).selectedText, 'Long > Section 33');
+    await run('TICK 600');
     // Nod: up then down opens the link; the head carries on down and stays.
     await run('IMU 0 0 0 200');
     await run('TICK 120');
@@ -1307,6 +1311,7 @@ test('a ring: swipes page and pick links, a tap opens, a long press goes back', 
     // Swipe right picks the first link on the page; a tap opens it.
     await run(`RING ${RING.swipeRight} ${PHASE.down}`);
     assert.equal(selectedText(await state()), 'Short');
+    await run('TICK 600');
     await run(`RING ${RING.tap} ${PHASE.down}`);
     view = await state();
     assert.equal(view.title, 'Short');
@@ -1351,6 +1356,7 @@ test('ring keys: a press opens on release, a held press goes back, swaps follow 
     await run(`RING ${RING.right} ${PHASE.up}`);
     assert.equal(selectedText(await state()), 'the other note');
     // A short press opens the highlighted link when released.
+    await run('TICK 600');
     await run(`RING ${RING.select} ${PHASE.down}`);
     assert.equal((await state()).title, 'Short');
     await run('TICK 100');
@@ -1384,6 +1390,7 @@ test('a ring that sends presses without releases still opens links, never goes b
   try {
     await controller.open('Short.md');
     await run(`RING ${RING.right} ${PHASE.down}`);
+    await run('TICK 600');
     // The first lone press can't be told from a hold until the hold time is up.
     await run(`RING ${RING.select} ${PHASE.down}`);
     await run('TICK 700');
@@ -1432,6 +1439,7 @@ test('ring presets: touches mapped to plain keys work, one swipe is one page, ho
     await run(`RING ${RING.scrollUp} ${PHASE.down} ${TOUCH_SOURCE}`);
     assert.equal((await state()).pageIndex, 0);
     await run(`RING ${RING.right} ${PHASE.down} ${TOUCH_SOURCE}`);
+    await run('TICK 600');
     await run(`RING ${RING.select} ${PHASE.down} ${TOUCH_SOURCE}`);
     assert.equal((await state()).title, 'Short');
     await run('TICK 1000');
@@ -1440,6 +1448,60 @@ test('ring presets: touches mapped to plain keys work, one swipe is one page, ho
     assert.equal((await state()).title, 'Long');
     await run(`RING ${RING.home} ${PHASE.down}`);
     assert.equal((await state()).exited, 1);
+  } finally {
+    sim.close();
+  }
+});
+
+test('a tap that comes with the swipe does not open the link before it is seen', async () => {
+  const { sim, controller, run, state, diagnostics } = await harness();
+  try {
+    await controller.open('Short.md');
+    // Swipe and touch tap together: the link is highlighted, not opened.
+    await run(`RING ${RING.swipeRight} ${PHASE.down}`);
+    await run('TICK 100');
+    await run(`RING ${RING.tap} ${PHASE.down}`);
+    let view = await state();
+    assert.equal(view.title, 'Short');
+    assert.equal(selectedText(view), 'the other note');
+    assert.equal(view.hint, 'Tap to open');
+    assert.ok(diagnostics.some((line) => /ring select ignored: 100 ms after the swipe/u.test(line)));
+    // The same with a key pressed at once and released later.
+    await run(`RING ${RING.right} ${PHASE.down}`);
+    await run(`RING ${RING.right} ${PHASE.up}`);
+    await run(`RING ${RING.select} ${PHASE.down}`);
+    await run('TICK 550');
+    await run(`RING ${RING.select} ${PHASE.up}`);
+    view = await state();
+    assert.equal(view.title, 'Short');
+    // Once the highlight has been up for a moment, a tap opens it.
+    await run(`RING ${RING.tap} ${PHASE.down}`);
+    assert.notEqual((await state()).title, 'Short');
+  } finally {
+    sim.close();
+  }
+});
+
+test('a small nod made while swiping does not open the link', async () => {
+  const { sim, controller, run, state, diagnostics } = await harness();
+  const nod = async () => {
+    for (const rate of [-250, 250, 0]) {
+      await run(`IMU 0 0 0 ${rate}`);
+      await run('TICK 120');
+    }
+  };
+  try {
+    await controller.open('Short.md');
+    await run('TICK 1000');
+    await run(`RING ${RING.swipeRight} ${PHASE.down}`);
+    await nod();
+    const view = await state();
+    assert.equal(view.title, 'Short');
+    assert.equal(selectedText(view), 'the other note');
+    assert.ok(diagnostics.some((line) => /nod ignored: \d+ ms after the swipe/u.test(line)));
+    await run('TICK 1500');
+    await nod();
+    assert.equal((await state()).title, 'Other');
   } finally {
     sim.close();
   }

@@ -1,7 +1,7 @@
 {
   "id": "com.memomind.md-reader",
   "name": "MD Reader",
-  "version": 30,
+  "version": 31,
   "abi_version": 256,
   "provides": {
     "protocols": [

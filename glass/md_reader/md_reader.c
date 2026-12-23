@@ -35,7 +35,7 @@
 #define EVENT_AUTOSCROLL 6U
 #define EVENT_DIAG 7U
 
-#define GLASSES_VERSION 30U
+#define GLASSES_VERSION 31U
 #define DIAG_BYTES 120U
 
 #define OPEN_HEADER_BYTES 21U
@@ -163,6 +163,10 @@
  * pages (up/down) and links (left/right), a press opens the highlighted link
  * and a long press goes back. A select key held this long is a long press. */
 #define RING_LONG_MS 600U
+/* After a ring swipe highlights a link, opening it is ignored this long. A
+ * swipe can end in a tap, or come with a small nod, and would otherwise open
+ * the link before its highlight has been seen. */
+#define RING_LINK_SETTLE_MS 500U
 /* One swipe or flick can arrive as a burst of scroll steps. Steps closer
  * together than this are one burst, and a burst turns one page... */
 #define RING_SCROLL_GAP_MS 250U
@@ -399,6 +403,8 @@ typedef struct {
     uint8_t ring_select_repeat;   /* ... and the ring reported it as held */
     uint8_t ring_select_releases; /* this ring reports select releases */
     uint8_t ring_select_pulses;   /* this ring only reports select presses */
+    uint8_t ring_select_early;    /* pressed before the highlight settled */
+    uint32_t ring_link_ms;        /* time since a swipe moved the highlight */
     uint32_t ring_scroll_ms;      /* timestamp of the last scroll step */
     uint32_t ring_scroll_turn_ms; /* ... and of the last page it turned */
     uint32_t ring_move_log_ms;
@@ -1327,6 +1333,16 @@ static void follow_selected(md_reader_t *self)
     if (send_follow(self, id)) show_notice(self, "Opening...");
 }
 
+/* True, with a log line, while a link a ring swipe just highlighted is too new
+ * for a tap or nod to open it. */
+static bool ring_link_unsettled(md_reader_t *self, const char *what)
+{
+    if (self->ring_link_ms >= RING_LINK_SETTLE_MS) return false;
+    diag(self, "%s ignored: %lu ms after the swipe", what,
+         (unsigned long)self->ring_link_ms);
+    return true;
+}
+
 /* ------------------------------------------------------------------ */
 /* Exit countdown (long press with no history)                        */
 /* ------------------------------------------------------------------ */
@@ -1770,6 +1786,7 @@ static void update_head_gestures(md_reader_t *self,
     if (self->nod_swings < OPEN_NOD_SWINGS) return;
     self->nod_swings = 0U;
     self->nod_sign = 0;
+    if (ring_link_unsettled(self, "nod")) return;
     diag(self, "nod: open link");
     follow_selected(self);
 }
@@ -2237,8 +2254,11 @@ static void ring_action(md_reader_t *self, uint8_t action, const char *from)
     switch (action) {
     case RING_UP: previous_page(self); break;
     case RING_DOWN: next_page(self); break;
-    case RING_LEFT: step_link(self, -1); break;
-    case RING_RIGHT: step_link(self, 1); break;
+    case RING_LEFT:
+    case RING_RIGHT:
+        step_link(self, action == RING_RIGHT ? 1 : -1);
+        self->ring_link_ms = 0U;
+        break;
     case RING_SELECT: follow_selected(self); break;
     default:
         /* Back to the previous note; with none, count down to exit so a
@@ -2274,8 +2294,19 @@ static void ring_scroll(md_reader_t *self, uint8_t action, uint32_t now_ms)
     ring_action(self, action, "scroll");
 }
 
+/* Opens the highlighted link, unless the press began before it settled. */
+static void ring_open(md_reader_t *self, bool early, const char *from)
+{
+    if (early && self->screen_off == 0U && self->exit_active == 0U) {
+        show_notice(self, "Tap to open");
+        return;
+    }
+    ring_action(self, RING_SELECT, from);
+}
+
 static void ring_select_press(md_reader_t *self)
 {
+    self->ring_select_early = ring_link_unsettled(self, "ring select") ? 1U : 0U;
     /* A second press with no release in between: this ring sends no releases. */
     if (self->ring_select_down != 0U && self->ring_select_releases == 0U)
         self->ring_select_pulses = 1U;
@@ -2283,7 +2314,8 @@ static void ring_select_press(md_reader_t *self)
     self->ring_select_repeat = 0U;
     self->ring_select_ms = 0U;
     self->ring_select_down = self->ring_select_pulses != 0U ? 0U : 1U;
-    if (self->ring_select_pulses != 0U) ring_action(self, RING_SELECT, "pulse");
+    if (self->ring_select_pulses != 0U)
+        ring_open(self, self->ring_select_early != 0U, "pulse");
 }
 
 static void ring_select_release(md_reader_t *self)
@@ -2293,7 +2325,7 @@ static void ring_select_release(md_reader_t *self)
     bool short_press = self->ring_select_down != 0U && self->ring_select_long == 0U;
     self->ring_select_down = 0U;
     self->ring_select_long = 0U;
-    if (short_press) ring_action(self, RING_SELECT, "press");
+    if (short_press) ring_open(self, self->ring_select_early != 0U, "press");
 }
 
 /* Called from on_loop: a select key held past RING_LONG_MS is a long press.
@@ -2302,13 +2334,14 @@ static void ring_select_release(md_reader_t *self)
  * plain press, and act on the next ones at once. */
 static void update_ring(md_reader_t *self, uint32_t elapsed_ms)
 {
+    if (self->ring_link_ms < RING_LINK_SETTLE_MS) self->ring_link_ms += elapsed_ms;
     if (self->ring_select_down == 0U || self->ring_select_long != 0U) return;
     self->ring_select_ms += elapsed_ms;
     if (self->ring_select_ms < RING_LONG_MS) return;
     if (self->ring_select_releases == 0U && self->ring_select_repeat == 0U) {
         self->ring_select_down = 0U;
         self->ring_select_pulses = 1U;
-        ring_action(self, RING_SELECT, "pulse");
+        ring_open(self, self->ring_select_early != 0U, "pulse");
         return;
     }
     self->ring_select_long = 1U;
@@ -2391,7 +2424,7 @@ static void on_ring_input(void *context, const gm_plugin_input_event_t *event)
         break;
     case GM_PLUGIN_INPUT_KEY_TOUCH_TAP:
     case GM_PLUGIN_INPUT_KEY_SELECT: /* from a touch source */
-        ring_action(self, RING_SELECT, "tap");
+        ring_open(self, ring_link_unsettled(self, "ring select"), "tap");
         break;
     case GM_PLUGIN_INPUT_KEY_TOUCH_LONG_PRESS:
         ring_action(self, RING_BACK, "long press");
@@ -2810,6 +2843,7 @@ static gm_plugin_result_t on_start(void *opaque)
          (unsigned int)self->imu_available, (unsigned int)self->gestures_available,
          (unsigned int)self->display_power_available);
     set_imu(self, true);
+    self->ring_link_ms = RING_LINK_SETTLE_MS; /* no swipe yet: nothing to wait for */
     diag(self, "ring input extension %s", self->input != 0 ? "found" : "not on this firmware");
     start_ring_input(self);
     send_hello(self);
