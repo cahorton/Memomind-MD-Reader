@@ -37,15 +37,18 @@ it back.
 | **Start auto-scroll** (phone button) | A page every *pause*, wherever you look; stops at the end of the note, on a tap, or when another note opens |
 | Ring: **swipe up** / **down** (or up/down, page or scroll keys, a scroll wheel) | Previous / next page |
 | Ring: **swipe left** / **right** | Previous / next link |
-| Ring: **press** (tap, or a select key released within 0.6 s) | Open the highlighted link |
-| Ring: **long press** (or a select key held 0.6 s, or a back key) | Back to the previous note (with nothing to go back to: 3 s exit countdown; any ring gesture or glasses button cancels) |
-| Ring home key | Exit |
+| Ring: **press** (KiWear: tap your index finger) | Open the highlighted link |
+| Ring: **back** (KiWear: tap your middle finger), or a **long press** | Back to the previous note (with nothing to go back to: 3 s exit countdown; any ring gesture or glasses button cancels) |
+| Ring: **home** (KiWear: double-tap your middle finger) | Exit |
 
-**Rings and remotes.** A ring such as Kiwear, or any Bluetooth remote paired
-to the glasses (MemoMind One takes one accessory at a time), works alongside
-head control. On firmware with MemoMind's input extension, MD Reader takes the
+**Rings and remotes.** A KiWear ring, or any Bluetooth remote paired to
+the glasses, works alongside head control. Pair it in the MemoMind app, which
+sets up KiWear's gestures itself; MemoMind One takes one accessory at a time.
+The KiWear gestures named above come from reviews, so follow the MemoMind app's
+own guide where it differs. On firmware with MemoMind's input extension, MD Reader takes the
 ring's swipes, taps and keys directly, so a ring press never acts like a tap
-on the glasses button. On older firmware the glasses turn standard ring keys
+on the glasses button. The ring's other gestures (volume, play/pause, quick
+menu) are then likely to do nothing on the glasses until you leave MD Reader. On older firmware the glasses turn standard ring keys
 into direction and back buttons, which MD Reader also handles, but a ring
 "select" may then arrive as a glasses tap (pausing head control). If a swipe
 goes the wrong way, turn on **Ring: swap swipe up/down** or **Ring: swap swipe
@@ -261,7 +264,7 @@ These were checked on real MemoMind glasses.
 - IMU axis signs: pitch rises when you look up, and `gyro_x - gyro_y` is
   positive when you turn right. If either direction is reversed on your
   glasses, use **Swap up/down** / **Swap left/right** in the phone settings.
-- Ring control (release 29) is not yet tested with a real ring. It follows
+- Ring control (release 30) is not yet tested with a real ring. It follows
   MemoMind's HOGP Input extension docs (`GlassSDK/docs/INPUT.md`,
   `HOGP_QUICKSTART.md`); the extension's definitions are copied in
   `glass/md_reader/md_reader_input.h` for SDK checkouts that predate it.

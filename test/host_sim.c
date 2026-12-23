@@ -11,7 +11,7 @@
  *   TICK <ms>                 run on_loop in 20 ms steps
  *   CONNECT <0|1>             deliver a connection event
  *   GESTURE <id>              deliver an active firmware IMU gesture
- *   RING <key> <phase> [axis value]  deliver a HOGP input event (ring/remote)
+ *   RING <key> <phase> [axis value source]  deliver a HOGP input event (ring/remote)
  *   (SIM_NO_INPUT=1 in the environment: no input extension, as on older firmware)
  *   DUMP                      print the visible state as one JSON line
  *
@@ -442,15 +442,16 @@ int main(void)
             descriptor.on_event(descriptor.context, &event);
         } else if (strncmp(line, "RING ", 5) == 0) {
             gm_plugin_input_event_t input;
-            unsigned key = 0, phase = 0, axis = 0;
+            unsigned key = 0, phase = 0, axis = 0, source = 0;
             int value = 0;
             memset(&input, 0, sizeof(input));
-            sscanf(line + 5, "%u %u %u %d", &key, &phase, &axis, &value);
+            sscanf(line + 5, "%u %u %u %d %u", &key, &phase, &axis, &value, &source);
             input.struct_size = sizeof(input);
             input.key = (gm_plugin_input_key_t)key;
             input.phase = (gm_plugin_input_phase_t)phase;
             input.axis = (gm_plugin_input_axis_t)axis;
             input.value = value;
+            input.source = (gm_plugin_input_source_t)source;
             if (key >= GM_PLUGIN_INPUT_KEY_TOUCH_DOWN && key <= GM_PLUGIN_INPUT_KEY_TOUCH_SWIPE_RIGHT)
                 input.source = GM_PLUGIN_INPUT_SOURCE_DIGITIZER;
             input.timestamp_ms = now_ms;

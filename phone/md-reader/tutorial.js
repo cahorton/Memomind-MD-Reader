@@ -39,7 +39,7 @@ Select one, nod to open it, long-press to come back:
 - [[Tutorial Doc 3|Tutorial Doc 3: Continuous scrolling]]
 `, `
 ## With a ring
-With a ring paired to the glasses (such as Kiwear): swipe down or up to turn pages, right or left to pick a link, press to open it, long-press to come back. Try it on the links on the page before. If a swipe goes the wrong way, swap it on the phone.
+With a KiWear ring paired to the glasses: swipe down or up to turn pages, right or left to pick a link. Tap your index finger to open it, your middle finger to come back. Try it on the links on the page before. If a swipe goes the wrong way, swap it on the phone.
 `, `
 ## Good to know
 There is a 2-second cool-down after a link opens. On the phone, you can tap a word in the note text to jump there.

@@ -20,12 +20,13 @@ const sdkInclude = process.env.GM_SDK_INCLUDE ?? join(root, '..', 'plugin-open-p
 const BUTTON = { primary: 1, up: 2, down: 3, left: 4, right: 5, back: 10 };
 const GESTURE = { nod: 1, shake: 4 };
 const ACTION = { single: 1, double: 2, long: 3, veryLong: 4, release: 5, trigger: 6 };
-// A ring or remote through the HOGP Input extension: `RING <key> <phase> [axis value]`.
+// A ring or remote through the HOGP Input extension: `RING <key> <phase> [axis value source]`.
 const RING = {
-  up: 0, down: 1, left: 2, right: 3, select: 4, back: 5, wheel: 31,
+  up: 0, down: 1, left: 2, right: 3, select: 4, back: 5, home: 6, wheel: 31, scrollUp: 56, scrollDown: 57,
   tap: 45, longPress: 47, swipeUp: 48, swipeDown: 49, swipeLeft: 50, swipeRight: 51,
 };
-const PHASE = { down: 0, up: 1, move: 3 };
+const PHASE = { down: 0, up: 1, repeat: 2, move: 3 };
+const TOUCH_SOURCE = '0 0 4'; // no axis, no value, digitizer
 const AXIS_WHEEL = 7;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -1373,6 +1374,72 @@ test('ring keys: a press opens on release, a held press goes back, swaps follow 
     await controller.open('Long.md');
     await run(`RING ${RING.swipeUp} ${PHASE.down}`);
     assert.equal((await state()).pageIndex, 1);
+  } finally {
+    sim.close();
+  }
+});
+
+test('a ring that sends presses without releases still opens links, never goes back', async () => {
+  const { sim, controller, run, state } = await harness();
+  try {
+    await controller.open('Short.md');
+    await run(`RING ${RING.right} ${PHASE.down}`);
+    // The first lone press can't be told from a hold until the hold time is up.
+    await run(`RING ${RING.select} ${PHASE.down}`);
+    await run('TICK 700');
+    let view = await state();
+    assert.equal(view.title, 'Other');
+    assert.equal(view.exitActive, 0);
+    await run(`RING ${RING.back} ${PHASE.down}`);
+    assert.equal((await state()).title, 'Short');
+    // From then on a press acts at once.
+    await run(`RING ${RING.select} ${PHASE.down}`);
+    assert.equal((await state()).title, 'Other');
+    await run('TICK 1000');
+    view = await state();
+    assert.equal(view.title, 'Other');
+    assert.equal(controller.history.length, 1);
+  } finally {
+    sim.close();
+  }
+});
+
+test('a first hold that repeats is a long press', async () => {
+  const { sim, controller, run, state } = await harness();
+  try {
+    await controller.open('Short.md');
+    await run(`RING ${RING.select} ${PHASE.down}`);
+    await run('TICK 400');
+    await run(`RING ${RING.select} ${PHASE.repeat}`);
+    await run('TICK 300');
+    assert.equal((await state()).exitActive, 1);
+  } finally {
+    sim.close();
+  }
+});
+
+test('ring presets: touches mapped to plain keys work, one swipe is one page, home exits', async () => {
+  const { sim, controller, run, state } = await harness();
+  try {
+    await controller.open('Long.md');
+    // One swipe sent as a burst of scroll steps turns one page.
+    for (let step = 0; step < 5; step++) {
+      await run(`RING ${RING.scrollDown} ${PHASE.down} ${TOUCH_SOURCE}`);
+      await run('TICK 60');
+    }
+    assert.equal((await state()).pageIndex, 1);
+    await run('TICK 300');
+    await run(`RING ${RING.scrollUp} ${PHASE.down} ${TOUCH_SOURCE}`);
+    assert.equal((await state()).pageIndex, 0);
+    await run(`RING ${RING.right} ${PHASE.down} ${TOUCH_SOURCE}`);
+    await run(`RING ${RING.select} ${PHASE.down} ${TOUCH_SOURCE}`);
+    assert.equal((await state()).title, 'Short');
+    await run('TICK 1000');
+    assert.equal((await state()).title, 'Short');
+    await run(`RING ${RING.back} ${PHASE.down} ${TOUCH_SOURCE}`);
+    assert.equal((await state()).title, 'Long');
+    await run(`RING ${RING.home} ${PHASE.down}`);
+    assert.equal((await state()).exited, 1);
   } finally {
     sim.close();
   }
